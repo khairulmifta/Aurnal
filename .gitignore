@@ -1,0 +1,28 @@
+# Daftar izin: semua diabaikan, kecuali yang disebut di bawah.
+# Dengan cara ini proyek, log, ZIP, alat, dan pengaturan pribadi tidak bisa terunggah tanpa sengaja.
+/*
+!/.gitignore
+!/.gitattributes
+!/README.md
+!/CARA_PASANG.txt
+!/LICENSE
+!/requirements.txt
+!/aurnal.py
+!/Aurnal.bat
+!/PASANG_AURNAL.bat
+!/BUAT_ZIP.bat
+!/nrw/
+!/config/
+!/templates/
+!/tests/
+!/dokumen/
+!/ikon/
+
+# Milik komputer ini
+/config/lokal.json
+/config/terjemahan_cache.json
+__pycache__/
+*.pyc
+~$*
+desktop.ini
+Thumbs.db

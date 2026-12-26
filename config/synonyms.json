@@ -1,0 +1,159 @@
+{
+  "_catatan": "Kamus sinonim awal untuk generator keyword. Boleh diedit manual. Kunci = istilah (huruf kecil); nilai = daftar sinonim/varian pencarian. Program tidak memutuskan relevansi ilmiah. Bagian bahasa Indonesia ditambahkan agar judul Indonesia menghasilkan istilah Inggris tanpa AI. Diperbarui: istilah umum 'EV' dan 'tissue' dihapus dari sinonim; duplikasi 'dental pulp' di blok gigi dihapus.",
+  "dpscs": [
+    "dental pulp stem cells",
+    "dental pulp stem cell",
+    "DPSC",
+    "dental pulp-derived stem cells"
+  ],
+  "dpsc": [
+    "dental pulp stem cells",
+    "dental pulp stem cell",
+    "DPSCs"
+  ],
+  "exosome": [
+    "exosomes",
+    "extracellular vesicles",
+    "small extracellular vesicles",
+    "sEV"
+  ],
+  "exosomes": [
+    "exosome",
+    "extracellular vesicles",
+    "small extracellular vesicles",
+    "sEV"
+  ],
+  "ev": [
+    "extracellular vesicles",
+    "extracellular vesicle",
+    "exosomes",
+    "small extracellular vesicles"
+  ],
+  "vesikel": [
+    "extracellular vesicles",
+    "exosomes"
+  ],
+  "macrophage": [
+    "macrophages",
+    "macrophage polarization",
+    "M1 macrophage",
+    "M2 macrophage",
+    "macrophage secretome",
+    "macrophage-conditioned medium"
+  ],
+  "macrophages": [
+    "macrophage",
+    "macrophage polarization",
+    "macrophage secretome"
+  ],
+  "makrofag": [
+    "macrophage",
+    "macrophages",
+    "macrophage polarization"
+  ],
+  "secretome": [
+    "conditioned medium",
+    "paracrine factors",
+    "secreted factors",
+    "macrophage secretome"
+  ],
+  "sekretom": [
+    "secretome",
+    "conditioned medium"
+  ],
+  "periodontitis": [
+    "periodontal disease",
+    "periodontal inflammation",
+    "alveolar bone loss",
+    "periodontal tissue regeneration"
+  ],
+  "periodontal": [
+    "periodontitis",
+    "periodontal ligament",
+    "alveolar bone",
+    "periodontal regeneration"
+  ],
+  "inflammation": [
+    "inflammatory response",
+    "proinflammatory cytokines",
+    "anti-inflammatory"
+  ],
+  "inflamasi": [
+    "inflammation",
+    "inflammatory response"
+  ],
+  "bone": [
+    "alveolar bone",
+    "osteogenesis",
+    "bone regeneration",
+    "bone resorption",
+    "osteoclast"
+  ],
+  "tulang": [
+    "alveolar bone",
+    "bone regeneration",
+    "osteogenesis",
+    "bone resorption"
+  ],
+  "regeneration": [
+    "tissue regeneration",
+    "tissue repair",
+    "regenerative"
+  ],
+  "regenerasi": [
+    "tissue regeneration",
+    "regenerative"
+  ],
+  "paracrine": [
+    "paracrine signaling",
+    "paracrine crosstalk",
+    "cell-cell communication"
+  ],
+  "parakrin": [
+    "paracrine",
+    "paracrine signaling",
+    "crosstalk"
+  ],
+  "crosstalk": [
+    "interaction",
+    "communication",
+    "co-culture",
+    "paracrine"
+  ],
+  "interaksi": [
+    "crosstalk",
+    "interaction",
+    "co-culture"
+  ],
+  "stem": [
+    "stem cells",
+    "mesenchymal stem cells"
+  ],
+  "pulp": [
+    "dental pulp",
+    "dental pulp stem cells",
+    "pulp regeneration"
+  ],
+  "punca": [
+    "stem cells",
+    "stem cell",
+    "mesenchymal stem cells",
+    "dental pulp stem cells",
+    "DPSC"
+  ],
+  "pulpa": [
+    "dental pulp",
+    "dental pulp stem cells",
+    "pulp regeneration",
+    "pulp tissue"
+  ],
+  "gigi": [
+    "dental",
+    "tooth",
+    "teeth"
+  ],
+  "jaringan": [
+    "tissue regeneration",
+    "tissue engineering"
+  ]
+}

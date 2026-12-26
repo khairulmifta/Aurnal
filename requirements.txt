@@ -1,0 +1,4 @@
+# Pustaka tambahan. Tanpa ini Aurnal tetap jalan, tetapi sebagian fitur PDF tidak aktif.
+pymupdf
+ocrmypdf
+scikit-learn

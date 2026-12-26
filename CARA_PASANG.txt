@@ -1,0 +1,22 @@
+AURNAL 1.0.0
+Cara memasang di laptop ini
+
+1. Bila berkasnya masih ZIP: klik kanan ZIP, pilih Extract All, lalu pilih folder tujuan.
+   Contoh tujuan: D:\
+2. Buka folder Aurnal, lalu klik dua kali PASANG_AURNAL.bat.
+3. Ikuti empat langkah di layar:
+      - pustaka Python   (perlu internet)
+      - folder proyek    (tekan Enter untuk memakai folder bawaan)
+      - ikon di Desktop
+      - pemeriksaan akhir
+4. Buka Aurnal lewat ikon di Desktop.
+
+Bila Windows menampilkan "Windows protected your PC":
+   klik More info, lalu Run anyway. Peringatan ini muncul karena berkas .bat
+   berasal dari internet dan tidak ditandatangani. Lanjutkan hanya bila ZIP-nya
+   Anda terima langsung dari orang yang Anda percaya.
+
+Data penelitian tidak ada di dalam ZIP ini. Untuk membawa sebuah proyek,
+salin foldernya dari "Aurnal Proyek" di laptop lama ke "Aurnal Proyek" di sini.
+
+Penjelasan lengkap: README.md dan folder dokumen.

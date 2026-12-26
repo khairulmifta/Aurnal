@@ -1,0 +1,118 @@
+{
+ "_catatan": "Ukuran, font, dan gaya dari format jurnal acuan. Tidak memuat teks naskah.",
+ "fonts": [
+  "Times New Roman"
+ ],
+ "sizes": [
+  10.0,
+  11.0,
+  12.0,
+  14.0,
+  7.0,
+  8.0,
+  8.5,
+  9.0
+ ],
+ "colors": [
+  "auto"
+ ],
+ "styles": {
+  "Normal": {
+   "r": {
+    "font": "Times New Roman",
+    "sz": 24
+   },
+   "p": {
+    "after": 0,
+    "line": 240,
+    "lineRule": "auto",
+    "jc": "both"
+   }
+  },
+  "Manuscript Title": {
+   "r": {
+    "font": "Times New Roman",
+    "sz": 24,
+    "bold": true
+   },
+   "p": {
+    "after": 160,
+    "line": 276,
+    "lineRule": "auto",
+    "jc": "center"
+   }
+  },
+  "Main Heading": {
+   "r": {
+    "font": "Times New Roman",
+    "sz": 24,
+    "bold": true
+   },
+   "p": {
+    "after": 0,
+    "line": 360,
+    "lineRule": "auto"
+   }
+  },
+  "Isi Naskah": {
+   "r": {
+    "font": "Times New Roman",
+    "sz": 24
+   },
+   "p": {
+    "after": 0,
+    "line": 360,
+    "lineRule": "auto",
+    "jc": "both",
+    "ind_firstLine": 425
+   }
+  },
+  "Sub Heading": {
+   "r": {
+    "font": "Times New Roman",
+    "sz": 24,
+    "bold": true
+   },
+   "p": {
+    "after": 0,
+    "line": 360,
+    "lineRule": "auto"
+   }
+  },
+  "Reference": {
+   "r": {
+    "font": "Times New Roman",
+    "sz": 22
+   },
+   "p": {
+    "after": 0,
+    "line": 360,
+    "lineRule": "auto",
+    "jc": "both",
+    "ind_left": 567,
+    "ind_hanging": 567
+   }
+  }
+ },
+ "page": {
+  "w": 11906,
+  "h": 16838,
+  "orient": "portrait",
+  "top": 1786,
+  "right": 1417,
+  "bottom": 1417,
+  "left": 1843
+ },
+ "table_grid": [
+  864,
+  598,
+  1130,
+  1529,
+  1196,
+  1263,
+  2060
+ ],
+ "sources": [
+  "Format jurnal bawaan Aurnal"
+ ]
+}

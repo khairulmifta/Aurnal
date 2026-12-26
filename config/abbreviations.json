@@ -1,0 +1,179 @@
+{
+ "_catatan": "Glosarium legenda tabel. Sumber utama: legenda pada 09_CONTOH_DATA_RINCI_F26B_PARACRINE.docx. Entri baru boleh ditambahkan; format: SINGKATAN: {expansion, italic}. Tidak ada ekspansi yang dikarang otomatis untuk singkatan yang tidak ada di sini.",
+ "entries": {
+  "Arg1": {
+   "expansion": "arginase 1",
+   "italic": true
+  },
+  "BMDMs": {
+   "expansion": "bone marrow-derived macrophages",
+   "italic": true
+  },
+  "BV/TV": {
+   "expansion": "bone volume to tissue volume",
+   "italic": true
+  },
+  "CD": {
+   "expansion": "cluster of differentiation",
+   "italic": true
+  },
+  "CEJ–ABC": {
+   "expansion": "cementoenamel junction–alveolar bone crest",
+   "italic": true
+  },
+  "DPSCs": {
+   "expansion": "dental pulp stem cells",
+   "italic": true
+  },
+  "hDPSCs": {
+   "expansion": "human dental pulp stem cells",
+   "italic": true
+  },
+  "EV": {
+   "expansion": "extracellular vesicles",
+   "italic": true
+  },
+  "sEV": {
+   "expansion": "small extracellular vesicles",
+   "italic": true
+  },
+  "IFN-γ": {
+   "expansion": "interferon gamma",
+   "italic": true
+  },
+  "IL": {
+   "expansion": "interleukin",
+   "italic": true
+  },
+  "IL-1ra": {
+   "expansion": "interleukin-1 receptor antagonist",
+   "italic": true
+  },
+  "IL-10R": {
+   "expansion": "interleukin-10 receptor",
+   "italic": true
+  },
+  "iNOS": {
+   "expansion": "inducible nitric oxide synthase",
+   "italic": true
+  },
+  "LPS": {
+   "expansion": "lipopolysaccharide",
+   "italic": true
+  },
+  "mRNA": {
+   "expansion": "messenger RNA",
+   "italic": true
+  },
+  "PBS": {
+   "expansion": "phosphate-buffered saline",
+   "italic": true
+  },
+  "TNF-α": {
+   "expansion": "tumor necrosis factor alpha",
+   "italic": true
+  },
+  "TRAP": {
+   "expansion": "tartrate-resistant acid phosphatase",
+   "italic": true
+  },
+  "ALP": {
+   "expansion": "alkaline phosphatase",
+   "italic": true
+  },
+  "ARS": {
+   "expansion": "Alizarin Red S",
+   "italic": true
+  },
+  "BMSCs": {
+   "expansion": "bone marrow stromal cells",
+   "italic": true
+  },
+  "CM": {
+   "expansion": "conditioned medium",
+   "italic": true
+  },
+  "CXCL12": {
+   "expansion": "C-X-C motif chemokine ligand 12",
+   "italic": true
+  },
+  "CXCL8": {
+   "expansion": "C-X-C motif chemokine ligand 8",
+   "italic": true
+  },
+  "DMP1": {
+   "expansion": "dentin matrix acidic phosphoprotein 1",
+   "italic": true
+  },
+  "DSPP": {
+   "expansion": "dentin sialophosphoprotein",
+   "italic": true
+  },
+  "HE": {
+   "expansion": "hematoxylin-eosin",
+   "italic": true
+  },
+  "hPDLSCs": {
+   "expansion": "human periodontal ligament stem cells",
+   "italic": true
+  },
+  "M0": {
+   "expansion": "unpolarized macrophage phenotype",
+   "italic": true
+  },
+  "M1": {
+   "expansion": "proinflammatory macrophage phenotype",
+   "italic": true
+  },
+  "M2": {
+   "expansion": "reparative macrophage phenotype",
+   "italic": true
+  },
+  "OD": {
+   "expansion": "optical density",
+   "italic": true
+  },
+  "shNC": {
+   "expansion": "short hairpin RNA negative control",
+   "italic": true
+  },
+  "PDLSCs": {
+   "expansion": "periodontal ligament stem cells",
+   "italic": true
+  },
+  "ELISA": {
+   "expansion": "enzyme-linked immunosorbent assay",
+   "italic": true
+  },
+  "qPCR": {
+   "expansion": "quantitative polymerase chain reaction",
+   "italic": true
+  },
+  "SD": {
+   "expansion": "standard deviation",
+   "italic": true
+  },
+  "SEM": {
+   "expansion": "standard error of the mean",
+   "italic": true
+  },
+  "CI": {
+   "expansion": "confidence interval",
+   "italic": true
+  }
+ },
+ "tail": {
+  "NA": {
+   "expansion": "not applicable",
+   "italic": true
+  },
+  "NR": {
+   "expansion": "not reported",
+   "italic": true
+  },
+  "ns": {
+   "expansion": "not significant",
+   "italic": true
+  }
+ }
+}

@@ -1,0 +1,10 @@
+﻿TABLE_ID;ROW_ID;STUDY_ID;PENULIS_TAHUN;MODEL_STUDI;SAMPEL_N;INTERVENSI;DOSIS_DURASI;PEMBANDING;PARAMETER;SATUAN;NILAI_SAMPEL;NILAI_PEMBANDING;P_VALUE;SIGNIFIKANSI;RESULT_TYPE;HASIL_DESKRIPTIF;LOKASI_SUMBER;STATUS_VERIFIKASI;CATATAN_TABEL
+T1;T1-001;S01;Qiao dkk., 2023^11;In vitro;Sel RAW 264.7 (3);EV DPSCs;10 μg/mL, 24 jam;LPS tanpa EV;Sel CD86+;%;46,7;59,0;<0,01;signifikan;numeric;;hal. 5, Gambar 2B;verified;
+T1;T1-002;S01;Qiao dkk., 2023^11;In vitro;Sel RAW 264.7 (3);EV DPSCs;10 μg/mL, 24 jam;LPS tanpa EV;Sel CD206+;%;24,6;0,76;<0,01;signifikan;numeric;;hal. 5, Gambar 2B;verified;
+T1;T1-003;S02;Tian dkk., 2023^12;In vivo;Tikus periodontitis (4);EV DPSCs;50 μg/mL, 30 hari;PBS;BV/TV;rasio;0,42;0,25;<0,05;signifikan;numeric;;hal. 5, Gambar 2B;verified;
+T1;T1-004;S02;Tian dkk., 2023^12;In vivo;Tikus periodontitis (4);EV DPSCs;50 μg/mL, 30 hari;PBS;Jarak CEJ–ABC;mm;0,41;0,65;<0,001;signifikan;numeric;;hal. 5, Gambar 2B;verified;
+T1;T1-005;S03;Umar dkk., 2024^13;In vitro;Sel THP-1 (NR);CM DPSCs;NR, 3 hari;Makrofag M0 tanpa CM;TNF-α;pg/mL;255;285;<0,05;signifikan;numeric;;hal. 5, Gambar 2B;graph_estimate;angka dari grafik
+T1;T1-006;S03;Umar dkk., 2024^13;In vitro;Sel THP-1 (NR);CM DPSCs;NR, 3 hari;Makrofag M0 tanpa CM;IL-10;pg/mL;540;350;=0,008;signifikan;numeric;;hal. 5, Gambar 2B;graph_estimate;angka dari grafik
+T1;T1-007;S04;Zhou dkk., 2022^15;In vivo;"Fragmen akar (24; 6/kelompok)";Lembaran sel DPSCs + CM M2;8 minggu;CM M0, CM M1;Pewarnaan HE (jaringan pulpa);;NR;NR;NA;NA;descriptive;"Jaringan ikat longgar dengan pembuluh darah; lapisan mirip odontoblas pada CM M2 (p=NA)";hal. 5, Gambar 2B;verified;
+T1;T1-008;S05;Gao dan Wu, 2024^20;In vitro;Sel hPDLSCs (≥3);EV makrofag M2;NR, 7 hari;LPS tanpa EV;Aktivitas ALP;U/mg protein;5,2;1,5;<0,001;signifikan;numeric;;hal. 5, Gambar 2B;verified;
+T2;T2-001;S06;Contoh dkk., 2025^30;In vitro;Sel XYZ (3);Perlakuan A;NR;NR;Parameter ZZ-9;-;12;NR;NR;NR;numeric;;hal. 5, Gambar 2B;unverified;
