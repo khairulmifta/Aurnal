@@ -100,7 +100,7 @@ def sampel_berlabel(project: Path):
 
 # ------------------------------------------------------------------ pool GPT-6 (label dari GPT-6, diambil acak per run)
 def _instruksi_gpt(crit: str) -> str:
-    return ("You are helping screen studies for a narrative review.\n"
+    return ("You are helping screen studies for a literature review.\n"
             "Judge each entry ONLY by the inclusion criteria below, using only its title and abstract.\n"
             "Reply with ONLY one line per entry, in the format: ID,decision\n"
             "decision: y = include, t = exclude, r = unsure (needs manual check).\n"
@@ -480,7 +480,7 @@ def siapkan_pembanding(ctx: Ctx, project: Path, d: Path) -> None:
     crit = S.kriteria(ctx, project).strip()
     sampel = _baca_sampel_run(d)
     daftar = [f"[{i}] ID: {r['record_id']} | {r['year']} | {r['title']}\nAbstrak: {r['abstract']}\n" for i, r in enumerate(sampel, 1)]
-    instruksi = ("You are helping screen studies for a narrative review.\n"
+    instruksi = ("You are helping screen studies for a literature review.\n"
                  "Judge each entry ONLY by the inclusion criteria below, using only its title and abstract.\n"
                  "Reply with ONLY one line per entry, in the format: ID,decision\n"
                  "decision: y = include, t = exclude, r = unsure (needs manual check).\n"

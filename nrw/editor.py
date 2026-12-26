@@ -21,7 +21,7 @@ from typing import Optional
 EDITOR = {"code.exe", "code - insiders.exe", "cursor.exe", "vscodium.exe", "windsurf.exe"}
 NOTEPAD = {"notepad.exe"}
 # Berkas buatan program. Hanya tab dengan nama seperti ini yang boleh dirapikan otomatis.
-BERKAS_PROGRAM = re.compile(r"(?:PROMPT|JAWABAN)_(?:RISIKO|EKSTRAKSI|TEMA|DRAF|NASKAH|GABUNGAN|UJI)[\w-]*\.(?:md|txt|json)")
+BERKAS_PROGRAM = re.compile(r"(?:PROMPT|JAWABAN)_(?:RISIKO|EKSTRAKSI|TEMA|DRAF|NASKAH|GABUNGAN|UJI|SARING|DESAIN)[\w-]*\.(?:md|txt|json)")
 TANDA_BELUM_SIMPAN = ("\u25cf", "*")
 TUNGGU_AKTIF_S = 6.0
 TUNGGU_TUTUP_S = 2.0
@@ -250,7 +250,15 @@ def salin_isi_berkas(berkas: Path) -> bool:
 
 
 def salin_teks(teks: str) -> bool:
-    return _powershell("$ErrorActionPreference='Stop'; Set-Clipboard -Value $env:NRW_TEKS", NRW_TEKS=teks)
+    """Teks panjang dititipkan di berkas sementara, karena variabel lingkungan Windows dibatasi sekitar 32 ribu huruf."""
+    if not di_windows():
+        return False
+    if len(teks) < 8000:
+        return _powershell("$ErrorActionPreference='Stop'; Set-Clipboard -Value $env:NRW_TEKS", NRW_TEKS=teks)
+    import tempfile
+    f = Path(tempfile.gettempdir()) / "aurnal_clipboard.txt"
+    f.write_text(teks, encoding="utf-8")
+    return salin_isi_berkas(f)
 
 
 def salin_berkas(berkas: list) -> bool:

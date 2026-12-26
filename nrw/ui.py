@@ -187,3 +187,16 @@ def tabel(header: list, baris: list) -> list:
         return "  " + "  ".join(str(sel[i]).ljust(lebar_kol[i]) for i in range(kolom)).rstrip()
     garis = "  " + "  ".join("-" * lebar_kol[i] for i in range(kolom))
     return [warnai(satu(header), "bold"), garis] + [satu(b) for b in baris]
+
+
+def entri(ke: int, total: int, judul_: str, info_: str = "", isi: str = "", maks: int = 0) -> str:
+    """Satu studi dengan pembatas jelas: nomor urut, judul tebal, keterangan, lalu abstrak yang dibungkus rapi."""
+    kepala = f" {ke} dari {total} "
+    baris = ["", warnai(_g("\u2501", "=") * 3 + kepala + _g("\u2501", "=") * max(0, lebar() - len(kepala) - 3), "cyan")]
+    baris += [warnai(b, "bold") for b in bungkus(judul_ or "(tanpa judul)", "  ")]
+    if info_:
+        baris += [redup(b) for b in bungkus(info_, "  ")]
+    if isi:
+        potong = isi if not maks or len(isi) <= maks else isi[:maks].rsplit(" ", 1)[0] + " ..."
+        baris += [""] + bungkus(potong, "  ")
+    return "\n".join(baris + [warnai(_g("\u2500", "-") * lebar(), "abu")])

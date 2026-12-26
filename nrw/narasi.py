@@ -24,7 +24,7 @@ KELUARAN = FOLDER / "PEMBAHASAN_DRAFT.docx"
 TAG = "TEMA"
 TAG_DRAF = "DRAF"
 
-SISTEM = ("Anda membantu penulis narrative review. Jawab HANYA dengan JSON valid dalam satu blok ```json. "
+SISTEM = ("Anda membantu penulis tinjauan literatur (review). Jawab HANYA dengan JSON valid dalam satu blok ```json. "
           "Gunakan hanya studi dan angka yang tertulis di data. Jangan mengarang studi, angka, atau kutipan.")
 
 
@@ -67,7 +67,7 @@ def teks_data(data: dict[str, dict], ids: list[str] | None = None, lokasi: bool 
 # ------------------------------------------------------------ tema
 def prompt_tema(data: dict[str, dict]) -> str:
     return (
-        "Dari data ekstraksi di bawah, kelompokkan hasil menjadi 2 sampai 5 tema untuk bagian Pembahasan narrative review.\n"
+        "Dari data ekstraksi di bawah, kelompokkan hasil menjadi 2 sampai 5 tema untuk bagian Pembahasan tinjauan literatur.\n"
         "Aturan: setiap tema harus didukung minimal 2 studi. Setiap studi boleh masuk lebih dari satu tema.\n"
         "Gunakan hanya ID studi yang tertulis di data.\n"
         "Format jawaban (JSON):\n"
@@ -160,7 +160,7 @@ def prompt_draf(tema: dict, data: dict[str, dict], sebelumnya: dict[str, list[di
     ids = tema["studi"]
     lain = "\n".join(f"[{judul}]\n" + "\n".join(p["teks"] for p in paras) for judul, paras in (sebelumnya or {}).items() if judul != tema["judul"])
     return (
-        f"Tulis draf bagian Pembahasan narrative review untuk tema: {tema['judul']}.\n"
+        f"Tulis draf bagian Pembahasan tinjauan literatur untuk tema: {tema['judul']}.\n"
         f"Dasar tema: {tema.get('alasan', '')}\n"
         f"Hanya gunakan studi berikut: {', '.join(ids)}. Tulis 2 sampai 5 paragraf.\n\n"
         f"Aturan:\n{ARAHAN_PARAGRAF}\n\n"
@@ -506,7 +506,7 @@ def menu(ctx, p: Path, wb_dir: Path) -> None:
             ctx.say(ui.judul("PENULISAN NASKAH"))
             ctx.say(ui.redup(f"  {len(muat_data(p))} studi punya data, {len(tema)} tema, {sum(1 for t in tema if draf.get(t['judul']))} tema sudah punya draf."))
             j = s.pilih("Kerjakan berurutan:", [
-                ("Buat kerangka naskah", "Susunan bagian mengikuti dua naskah acuan Anda. Boleh dilewati."),
+                ("Buat kerangka naskah", "Susunan bagian menurut jenis tinjauan. Tinjauan sistematis memakai susunan PRISMA 2020. Boleh dilewati."),
                 ("Tentukan tema pembahasan", "Mengelompokkan hasil ekstraksi menjadi 2 sampai 5 tema."),
                 ("Tulis draf per tema", "Paragraf pembahasan. Setiap angka dicek ke data ekstraksi."),
                 ("Buat DOCX draf untuk dibaca", "Ditandai sebagai draf AI. Naskah bersitasi dibuat di menu Ekspor naskah."),

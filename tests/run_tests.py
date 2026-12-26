@@ -274,7 +274,7 @@ def run_all(root: Path, live: bool = False) -> int:
         return "1 diunduh, 3 manual; tidak ada bypass"
     t7()
 
-    @case("T08 browser manual: mode sekali di awal, PDF dicocokkan otomatis, disalin dengan nama Harvard, log tertulis")
+    @case("T08 unduh manual: PDF dikenali otomatis, disalin dengan nama pendek berawalan ID, log tertulis")
     def t8():
         pdfs = make_pdfs(tmp / "fx") if (tmp / "fx").mkdir(exist_ok=True) is None else {}
         opened = []
@@ -285,19 +285,19 @@ def run_all(root: Path, live: bool = False) -> int:
         rec0 = mm0["RCAPT0001"]
         nama = (rec0.get("title") or "unduhan") + " (unduhan uji).pdf"  # judul sebagai nama berkas: dicocokkan otomatis
         shutil.copy2(mine, dl / nama)
-        c = make_ctx(work, project=proj, answers=[""], opened=opened)
+        c = make_ctx(work, project=proj, answers=["", "1"], opened=opened)          # isi PDF uji bukan artikel itu, jadi program bertanya
         n = A.run_manual_queue(c, proj, only_id="RCAPT0001", limit=1, mode="1", folder=str(dl))
         assert n == 1 and opened and opened[0].startswith("http"), opened
         mm = {r["record_id"]: r for r in S.load_master(proj)}
         assert mm["RCAPT0001"]["access_status"] == "downloaded", mm["RCAPT0001"]
         assert mine.exists() and (dl / nama).exists(), "berkas asli harus tetap ada (disalin, bukan dipindah)"
-        hasil = list((proj / "03_SOURCES" / "MANUAL_DOWNLOADS").rglob("*.pdf"))
-        assert hasil and re.search(r"\(\d{4}|n\.d\.\)", hasil[0].name), hasil
+        hasil = list((proj / "03_SOURCES" / "PDF").glob("RCAPT0001 *.pdf"))
+        assert len(hasil) == 1 and len(hasil[0].name) <= 80, hasil
         log = (proj / "03_SOURCES" / "MANUAL_ACCESS_LOG.csv").read_text(encoding="utf-8-sig")
         assert "RCAPT0001" in log and "downloaded" in log
         # batal pada pertanyaan mode
         c2 = make_ctx(work, project=proj, answers=["0"], opened=opened)
-        assert A.run_manual_queue(c2, proj, only_id="R4030001", limit=1) == 0
+        assert A.run_manual_queue(c2, proj, only_id="R4030001", limit=1) == 1       # masih satu yang belum ada
         return f"URL dibuka: {opened[0]}"
     t8()
 

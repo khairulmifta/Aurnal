@@ -12,9 +12,14 @@ Python 3.9 atau lebih baru. Inti hanya memakai pustaka standar; DOCX dan XLSX di
 | | `ui.py`, `project.py`, `diagnose.py`, `keys.py` | Tampilan, proyek, cek alat, kunci sebagai variabel lingkungan |
 | Pencarian | `keywords.py`, `translate.py`, `search.py` | Query, terjemahan istilah, pencarian dan deduplikasi |
 | Screening | `kriteria.py`, `screen.py`, `benchmark.py`, `gerbang.py` | Wizard kriteria, aturan dan AI lokal, uji model, hanya Y yang boleh diunduh |
-| PDF | `access.py`, `pdfextract.py` | Unduh sah, antrean manual, tiga jalur ekstraksi |
+| | `saring_online.py` | Screening dengan AI online, 40 artikel per kiriman |
+| | `keputusan.py` | Satu-satunya pembaca `SCREENING_LOG.jsonl`; mengenali keputusan dari kriteria lama |
+| | `bahasa.py` | Bahasa artikel, dibaca dari teksnya |
+| Pencatatan | `proses.py`, `prisma.py`, `gambar.py` | Log tahap, diagram PRISMA 2020, penggambar PNG dan SVG tanpa pustaka tambahan |
+| PDF | `access.py`, `pdfextract.py` | Unduh sah, antrean manual, alasan PDF tidak didapat, tiga jalur ekstraksi |
+| | `berkas.py` | Mencari PDF dan teks satu studi, mengenali PDF dari isinya, nama pendek, naskah terbaru |
 | Risiko bias | `rob.py` | Deteksi desain, prompt, pembacaan jawaban, penyimpanan |
-| | `tabel_instrumen.py` | Tabel berwarna per alat, CSV dan grafik robvis |
+| | `tabel_instrumen.py` | Tabel dan gambar lampu lalu lintas per alat, lampiran rinci, CSV robvis |
 | Data | `ekstraksi.py`, `tables.py`, `xlsxmini.py`, `docx_f26b.py` | Ekstraksi, validasi, tabel F26b |
 | Naskah | `sintesis.py`, `kerangka.py`, `narasi.py` | Matriks, kerangka, tema dan draf |
 | | `metadata.py`, `ekspor.py`, `vancouver.py` | Metadata rujukan, naskah DOCX, pemeriksa sitasi |
@@ -57,7 +62,11 @@ VS Code hanya memperlihatkan tab **aktif** di judul jendelanya. Karena itu setia
 
 | Pemeriksaan | Lokasi | Akibat bila gagal |
 |---|---|---|
-| Angka hasil ekstraksi ada di teks PDF | `ekstraksi.verifikasi` | Status `needs_check`; nilai itu tidak dikirim ke prompt draf |
+| Jawaban screening punya kutipan yang ada di judul atau abstrak | `saring_online.periksa` | Diminta lagi |
+| Isi PDF cocok dengan judul atau DOI studinya | `berkas.skor_isi` | Ditanyakan kepada pengguna |
+| Jawaban tidak dibuat skrip: catatan seragam, jawaban kembar, judul disalin ke kolom | `rob.jawaban_asal`, `ekstraksi.periksa_isi` | Jawaban ditolak |
+| Semua nilai p di teks dipakai atau dijelaskan | `ekstraksi.periksa_isi` | Jawaban ditolak |
+| Angka hasil ekstraksi ada di teks PDF dan di kutipannya | `ekstraksi.verifikasi` | Status `needs_check`; nilai itu tidak dikirim ke prompt draf |
 | Kutipan risiko bias ada di teks | `rob.kutipan_ada` | `kutipan_terverifikasi = tidak` |
 | Semua pertanyaan katalog terjawab | `rob.pertanyaan_kurang` | Status `sebagian`, dikerjakan lagi oleh otomasi |
 | Angka draf ada di data studi yang disitasi paragraf itu | `narasi.parse_draf` | Paragraf ditolak |
@@ -74,10 +83,10 @@ VS Code hanya memperlihatkan tab **aktif** di judul jendelanya. Karena itu setia
 | Uji acak pada manusia | RoB 2 |
 | Non-acak | ROBINS-I |
 | Hewan, termasuk uji acak pada hewan | SYRCLE RoB |
-| In vitro | Daftar mutu kustom |
+| In vitro | Daftar mutu studi in vitro |
 | Review sistematik | AMSTAR 2 |
 | Review naratif | SANRA |
 | Akurasi diagnostik / model prediksi | QUADAS-2 / PROBAST |
-| Bibliometrik dan lainnya | Daftar mutu umum |
+| In silico, analisis bahan, bibliometrik, dan lainnya | Daftar mutu studi lain |
 
 Kata umum seperti "progress" atau "advances" hanya dihitung bila muncul di judul. Di abstrak kata itu ada di hampir semua artikel.

@@ -59,7 +59,7 @@ def build(ctx: Ctx, proj: Path, make_zip: bool = False, max_files: int = 60) -> 
     L += ["", "## Berkas konteks yang disertakan"] + [f"- {f}" for f in files]
     packet = "\n".join(L) + "\n"
     ctx.write_text(proj / "AI_OUTBOX" / "AI_CONTEXT_PACKET.md", packet)
-    prompt = (f"Anda melanjutkan proyek narrative review '{proj.name}'. Baca AI_CONTEXT_PACKET.md dan berkas yang dilampirkan. "
+    prompt = (f"Anda melanjutkan proyek tinjauan literatur '{proj.name}'. Baca AI_CONTEXT_PACKET.md dan berkas yang dilampirkan. "
               f"Kerjakan HANYA fase: {nxt}. Jangan menebak data; tandai yang tidak jelas sebagai NR dengan lokasi sumber. "
               "Simpan keluaran sebagai berkas terpisah (jangan menimpa naskah), perbarui CHECKPOINT, lalu berhenti dan laporkan batasan.\n")
     ctx.write_text(proj / "AI_OUTBOX" / "PROMPT_NEXT_STEP.txt", prompt)

@@ -1,14 +1,13 @@
 # -*- coding: utf-8 -*-
-"""Akses open access yang sah + alih-akses manual ke browser.
+"""Unduhan PDF open access yang sah, dan bantuan untuk PDF yang harus diambil lewat browser.
 
-TIDAK ADA bypass: CAPTCHA, login, paywall, kebijakan robots.txt, dan kontrol akses lain tidak pernah dilewati.
-Bila sebuah URL meminta interaksi manusia, program membuka browser default, memberi instruksi, menunggu Enter,
-lalu mencatat hasil. Program tidak membaca, menebak, atau menyelesaikan CAPTCHA.
-"""
+TIDAK ADA bypass: CAPTCHA, login, paywall, robots.txt, dan kontrol akses lain tidak pernah dilewati.
+Semua PDF disimpan di satu folder (03_SOURCES/PDF) dengan nama pendek berawalan ID studi. PDF yang diambil sendiri dikenali dari
+isinya (DOI dan judul di halaman pertama), bukan dari nama berkasnya. Setiap langkah aman dihentikan dan dilanjutkan."""
 from __future__ import annotations
 
 import csv
-import io
+import json
 import os
 import re
 import shutil
@@ -18,9 +17,9 @@ import urllib.robotparser
 from pathlib import Path
 from typing import Optional
 
-from .common import Ctx, WorkbenchError, now_iso, read_csv_rows, safe_filename, sha256_file
+from .common import Ctx, WorkbenchError, now_iso, sha256_file
+from . import berkas, keputusan, proses, ui
 from . import search as S
-from . import ui
 
 MANUAL_LOG_FIELDS = ["time", "record_id", "url", "event", "outcome", "pdf_path", "reason", "note"]
 DL_LOG_FIELDS = ["time", "record_id", "title", "url", "result", "reason", "path", "bytes", "sha256"]
@@ -73,74 +72,132 @@ def candidate_urls(ctx: Ctx, rec: dict, use_unpaywall: bool = True) -> list[tupl
     for u in (rec.get("extra_pdf_urls") or "").split("|"):
         if u and u not in [x[0] for x in urls] and rec.get("oa_status") in ("gold", "green", "hybrid", "bronze", "diamond", "open"):
             urls.append((u, "openalex.locations"))
-    if use_unpaywall and rec.get("doi") and not urls and not ctx.dry_run:
-        mail = ctx.contact_email()
-        if mail:
-            status, _, body, _, err = ctx.http_get(f"https://api.unpaywall.org/v2/{urllib.parse.quote(rec['doi'])}", {"email": mail})
-            if status == 200:
-                import json
-                try:
-                    d = json.loads(body.decode("utf-8", "ignore"))
-                    loc = d.get("best_oa_location") or {}
-                    if loc.get("url_for_pdf"):
+    if use_unpaywall and rec.get("doi") and not ctx.dry_run and ctx.contact_email():
+        status, _, body, _, _ = ctx.http_get(f"https://api.unpaywall.org/v2/{urllib.parse.quote(rec['doi'])}", {"email": ctx.contact_email()})
+        if status == 200:
+            try:
+                d = json.loads(body.decode("utf-8", "ignore"))
+                for loc in [d.get("best_oa_location") or {}, *(d.get("oa_locations") or [])]:
+                    if loc.get("url_for_pdf") and loc["url_for_pdf"] not in [x[0] for x in urls]:
                         urls.append((loc["url_for_pdf"], "unpaywall"))
-                except ValueError:
-                    pass
-        else:
-            ctx.say("   (Unpaywall dilewati: layanan itu mewajibkan email. Isi lewat menu Kunci dan email.)")
-    return urls
+            except ValueError:
+                pass
+    halaman = rec.get("oa_fulltext_url") or rec.get("landing_url") or (f"https://doi.org/{rec['doi']}" if rec.get("doi") else "")
+    if halaman and "pubmed.ncbi" not in halaman and (rec.get("oa_status") not in ("closed", "") or not urls):
+        urls.append((halaman, "halaman artikel"))              # banyak jurnal OJS menyebut alamat PDF-nya di halaman artikel
+    return urls[:5]
 
 
-def nama_harvard(nomor, rec: dict) -> str:
-    """Nama berkas gaya Harvard, bernomor seragam: '001 Surname et al. (2020) Judul.pdf'."""
-    authors = (rec.get("authors") or "").strip()
-    first = authors.split(",")[0].strip() if authors else ""
-    toks = first.split()
-    if len(toks) >= 2 and len(toks[-1].rstrip(".")) <= 2:
-        surname = toks[0]  # format Crossref: "Family I" (inisial di belakang)
-    else:
-        surname = toks[-1] if toks else "Anon"  # format nama lengkap: "Given Family"
-    penulis = surname + (" et al." if "et al" in authors else "")
-    tahun = str(rec.get("year") or "n.d.")
-    judul = re.sub(r'[\\/:*?"<>|\r\n\t]+', " ", rec.get("title") or "Tanpa judul")
-    judul = re.sub(r"\s+", " ", judul).strip(" .")[:90]
-    nama = f"{int(nomor):03d} {penulis} ({tahun}) {judul}.pdf"
-    return re.sub(r"[^\w\s().,&'\-]", "", nama)
+def pdf_di_halaman(body: bytes, alamat: str) -> str:
+    """Alamat PDF yang dinyatakan jurnal sendiri di halaman artikelnya (meta citation_pdf_url). Kosong bila tidak ada."""
+    m = re.search(rb"<meta[^>]+name=[\"']citation_pdf_url[\"'][^>]*content=[\"']([^\"']+)", body, re.I) or \
+        re.search(rb"<meta[^>]+content=[\"']([^\"']+)[\"'][^>]*name=[\"']citation_pdf_url", body, re.I)
+    return urllib.parse.urljoin(alamat, m.group(1).decode("utf-8", "ignore").replace("&amp;", "&")) if m else ""
 
 
-def pdf_dest(project: Path, rec: dict, folder: str = "DOWNLOADED_OA", nomor: Optional[int] = None) -> Path:
-    if nomor is not None:
-        name = nama_harvard(nomor, rec)
-    else:
-        first = (rec.get("authors") or "anon").split(",")[0].split()[0] if rec.get("authors") else "anon"
-        name = f"{safe_filename(first, 20)}_{rec.get('year') or 'nd'}_{rec['record_id']}.pdf"
-    return Path(project) / "03_SOURCES" / folder / name
-
-
-def download_one(ctx: Ctx, project: Path, rec: dict, url: str, folder: str = "DOWNLOADED_OA", nomor: Optional[int] = None) -> tuple[str, str, Optional[Path]]:
-    dest = pdf_dest(project, rec, folder, nomor)
+def download_one(ctx: Ctx, project: Path, rec: dict, url: str) -> tuple[str, str, Optional[Path]]:
+    dest = berkas.tujuan_pdf(project, rec)
     if dest.exists():
-        return "downloaded", "sudah ada (tidak diunduh ulang)", dest
-    ok, why = robots_allows(ctx, url)
-    if not ok:
-        return "manual", why, None
+        return "downloaded", "sudah ada", dest
     if ctx.dry_run:
         ctx.say(f"[DRY-RUN] akan mengunduh {url} -> {dest}")
         return "dry_run", "", None
-    max_mb = int(ctx.config.get("max_download_mb", 80))
-    status, ctype, body, final, err = ctx.http_get(url, accept="application/pdf,*/*;q=0.5", max_bytes=max_mb * 1024 * 1024, timeout=60)
-    res, reason = classify_response(status, ctype, body, err)
-    if res != "pdf":
-        return res, reason, None
-    ctx.write_bytes(dest, body, backup=False)
-    return "downloaded", "", dest
+    batas = int(ctx.config.get("max_download_mb", 80)) * 1024 * 1024
+    for langkah in range(2):                                     # alamat dari metadata, lalu alamat PDF yang disebut halamannya
+        ok, why = robots_allows(ctx, url)
+        if not ok:
+            return "manual", why, None
+        status, ctype, body, final, err = ctx.http_get(url, accept="application/pdf,*/*;q=0.5", max_bytes=batas, timeout=60)
+        res, reason = classify_response(status, ctype, body, err)
+        if res == "pdf":
+            ctx.write_bytes(dest, body, backup=False)
+            return "downloaded", "", dest
+        lain = pdf_di_halaman(body, final or url) if status == 200 and langkah == 0 else ""
+        if not lain or lain == url:
+            return res, reason, None
+        url = lain
+    return res, reason, None
 
 
-def append_csv(ctx: Ctx, path: Path, fields: list[str], rows: list[dict]) -> None:
-    existing: list[dict] = []
-    if Path(path).exists() and not ctx.dry_run:
-        _, existing = read_csv_rows(path)
-    ctx.write_csv(path, fields, existing + rows)
+# (kode, keterangan untuk pengguna, pola di alasan teknis)
+SEBAB = [("SITUS_MATI", "Situs tidak bisa dihubungi", r"getaddrinfo|WinError|timed? ?out|URLError|HTTP 5\d\d|tidak ada respons|RemoteDisconnected|Connection"),
+         ("SERTIFIKAT", "Sertifikat keamanan situs bermasalah, buka lewat browser", r"CERTIFICATE"),
+         ("ROBOTS", "Situs melarang unduhan otomatis, buka lewat browser", r"robots"),
+         ("AKSES", "Situs meminta akses, login, atau pemeriksaan manusia", r"HTTP 40[1-37]|HTTP 429|penanda pemeriksaan"),
+         ("HALAMAN", "Tautannya menuju halaman artikel, bukan PDF", r"halaman HTML"),
+         ("HILANG", "PDF tidak ditemukan di alamatnya", r"HTTP 404|HTTP 410"), ("TANPA_TAUTAN", "Tidak ada tautan PDF di metadata", r"tidak (?:ada|memuat) .*(?:URL|tautan)")]
+ALASAN_PENGGUNA = [("SITUS_MATI", "Situsnya mati"), ("BERBAYAR", "Berbayar atau butuh langganan"), ("TIDAK_ADA", "PDF-nya tidak tersedia di mana pun"),
+                   ("SALAH_ARTIKEL", "Tautannya menuju artikel lain"), ("NANTI", "Belum sempat, coba lagi nanti"), ("LAIN", "Alasan lain")]
+AKHIR = {"BERBAYAR", "TIDAK_ADA"}                                 # tidak ditawarkan lagi, kecuali diminta
+STATUS_F = Path("03_SOURCES") / "STATUS_PDF.jsonl"
+BELUM_F = Path("03_SOURCES") / "BELUM_ADA_PDF.csv"
+
+
+def sebab(alasan: str) -> tuple[str, str]:
+    """Alasan teknis menjadi (kode, kalimat yang bisa dimengerti)."""
+    pola = sorted(SEBAB, key=lambda x: x[0] != "SERTIFIKAT")
+    return next(((k, t) for k, t, p in pola if re.search(p, alasan or "", re.I)), ("LAIN", alasan or "alasan tidak diketahui"))
+
+
+def catat_status(ctx: Ctx, p: Path, rid: str, kode: str, ket: str, oleh: str) -> None:
+    if ctx.dry_run:
+        return
+    f = Path(p) / STATUS_F
+    f.parent.mkdir(parents=True, exist_ok=True)
+    with f.open("a", encoding="utf-8") as h:
+        h.write(json.dumps({"waktu": now_iso(), "record_id": rid, "kode": kode, "keterangan": ket, "oleh": oleh}, ensure_ascii=False) + "\n")
+
+
+def baca_status(p: Path) -> dict:
+    f, out = Path(p) / STATUS_F, {}
+    for b in f.read_text(encoding="utf-8").splitlines() if f.exists() else []:
+        try:
+            e = json.loads(b)
+            out[e["record_id"]] = e
+        except (ValueError, KeyError):
+            continue
+    return out
+
+
+def studi_lolos(p: Path) -> list[str]:
+    return [k for k, v in keputusan.terbaru(p).items() if v["keputusan"] == "Y"]
+
+
+def belum_punya(p: Path) -> list[dict]:
+    """Studi yang lolos tetapi belum punya PDF maupun teks, dengan alasan terakhirnya. Selalu dihitung dari isi folder."""
+    ada, status, hasil = berkas.indeks_pdf(p), baca_status(p), []
+    y = set(studi_lolos(p))
+    for r in S.load_master(p):
+        rid = r["record_id"]
+        if rid in y and rid not in ada and not berkas.cari_teks_file(p, rid):
+            e = status.get(rid, {})
+            hasil.append({**r, "url": best_manual_url(r), "kode": e.get("kode", "BELUM"), "keterangan": e.get("keterangan", "Belum dicoba"), "oleh": e.get("oleh", "")})
+    return hasil
+
+
+def tulis_belum(ctx: Ctx, p: Path) -> list[dict]:
+    """Perbarui BELUM_ADA_PDF.csv: satu daftar yang selalu sesuai keadaan sekarang."""
+    from .rob import tulis_csv
+    sisa = belum_punya(p)
+    if not ctx.dry_run:
+        tulis_csv(Path(p) / BELUM_F, ["record_id", "title", "authors", "year", "doi", "url", "keterangan"], sisa)
+    return sisa
+
+
+def tambah_csv(ctx: Ctx, path: Path, fields: list[str], rows: list[dict]) -> None:
+    """Tambah baris tanpa menulis ulang seluruh berkas. Log yang sedang terbuka di Excel tidak menghentikan unduhan."""
+    if ctx.dry_run or not rows:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    baru = not path.exists()
+    try:
+        with path.open("a", encoding="utf-8-sig" if baru else "utf-8", newline="") as h:
+            w = csv.DictWriter(h, fieldnames=fields, extrasaction="ignore")
+            if baru:
+                w.writeheader()
+            w.writerows(rows)
+    except PermissionError:
+        ctx.say(ui.peringatan(f"{path.name} sedang dibuka di program lain, jadi barisnya tidak tercatat di sana."))
 
 
 def buka_folder(ctx: Ctx, folder: Path) -> None:
@@ -154,92 +211,101 @@ def buka_folder(ctx: Ctx, folder: Path) -> None:
         ctx.say(f"(folder tidak bisa dibuka otomatis: {e})")
 
 
-def download_candidates(ctx: Ctx, project: Path, limit: int = 50, record_ids: Optional[list[str]] = None, use_unpaywall: bool = True) -> dict:
-    """Unduh hanya PDF langsung yang sah. Kegagalan/penghalang dicatat, tidak ada upaya bypass.
-    Setiap sesi unduh memakai folder sendiri (03_SOURCES/DOWNLOADED_OA/SESI_<waktu>)."""
+def _sesuaikan_master(ctx: Ctx, p: Path, master: list[dict]) -> int:
+    """Samakan status di master dengan isi folder. PDF yang ada di disk tidak pernah dianggap belum ada."""
+    ada, n = berkas.indeks_pdf(p), 0
+    for r in master:
+        f = ada.get(r["record_id"])
+        if f:
+            rel = str(f.relative_to(p)) if Path(p) in f.parents else str(f)
+            if r["access_status"] != "downloaded" or r["pdf_path"] != rel:
+                r["access_status"], r["pdf_path"], n = "downloaded", rel, n + 1
+        elif r["access_status"] == "downloaded":
+            r["access_status"], n = "manual_access_required", n + 1
+    return n
+
+
+def download_candidates(ctx: Ctx, project: Path, limit: int = 0, record_ids: Optional[list[str]] = None, use_unpaywall: bool = True) -> dict:
+    """Unduh PDF langsung yang sah untuk studi yang diminta. limit 0 = semua. Yang sudah punya PDF dilewati.
+    Hasil dicatat setelah setiap studi, jadi bisa dihentikan dengan Ctrl+C dan dilanjutkan."""
     project = Path(project)
     master = S.load_master(project)
     if not master:
         raise WorkbenchError("CANDIDATES_MASTER.csv belum ada. Jalankan pencarian dahulu.")
-    nomor_map = {r["record_id"]: i + 1 for i, r in enumerate(master)}
-    sesi = time.strftime("SESI_%Y%m%d_%H%M%S")
-    folder = f"DOWNLOADED_OA/{sesi}"
-
-    def eligible(r: dict) -> bool:
-        if record_ids:
-            return r["record_id"] in record_ids
-        if r["access_status"] in ("oa_pdf_candidate", "pmc_fulltext_candidate"):
-            return True
-        return r["access_status"] == "metadata_only" and use_unpaywall and bool(r.get("doi")) and bool(ctx.contact_email())
-    todo = [r for r in master if eligible(r)][:limit]
-    log: list[dict] = []
-    gagal: list[dict] = []
-    summary = {"downloaded": 0, "manual": 0, "failed": 0, "skipped": 0}
-    for r in todo:
-        urls = candidate_urls(ctx, r, use_unpaywall)
-        if not urls:
-            summary["skipped"] += 1
-            gagal.append({"record_id": r["record_id"], "judul": r["title"], "doi": r.get("doi", ""), "url": "", "status": "tidak ada tautan PDF", "alasan": "metadata tidak memuat tautan PDF langsung"})
-            continue
-        ctx.say(f"- {r['record_id']} {r['title'][:70]}")
-        outcome, reason, path, used = "failed", "tidak ada URL", None, ""
-        for url, src in urls:
-            outcome, reason, path = download_one(ctx, project, r, url, folder, nomor_map.get(r["record_id"]))
-            used = url
-            if outcome in ("downloaded", "manual", "dry_run"):
-                break
-        log.append({"time": now_iso(), "record_id": r["record_id"], "title": r["title"][:120], "url": used, "result": outcome, "reason": reason,
-                    "path": str(path or ""), "bytes": path.stat().st_size if path and path.exists() else "", "sha256": sha256_file(path) if path and path.exists() else ""})
-        if outcome == "downloaded":
-            r["access_status"] = "downloaded"
-            r["pdf_path"] = str(path.relative_to(project)) if path else ""
-            summary["downloaded"] += 1
-        else:
-            r["notes"] = (r.get("notes", "") + f" [{now_iso()}] {outcome}: {reason}").strip()
-            if outcome == "manual":
+    ada, minta = berkas.indeks_pdf(project), set(record_ids or [])
+    if minta:
+        todo = [r for r in master if r["record_id"] in minta and r["record_id"] not in ada]
+    else:
+        todo = [r for r in master if r["access_status"] in ("oa_pdf_candidate", "pmc_fulltext_candidate") and r["record_id"] not in ada]
+    todo = todo[:limit] if limit else todo
+    if use_unpaywall and todo and not ctx.contact_email():
+        ctx.say(ui.info("Unpaywall dilewati karena email kontak belum diisi (menu Kunci dan email). Mengisinya menambah peluang PDF ditemukan."))
+    s = {"downloaded": 0, "manual": 0, "failed": 0, "skipped": 0}
+    try:
+        for i, r in enumerate(todo, 1):
+            ctx.say(f"\n{ui.warnai(f'[{i}/{len(todo)}]', 'bold', 'cyan')} {r['title'][:ui.lebar() - 14]}")
+            outcome, reason, path, used = "skipped", "tidak ada tautan PDF di metadata", None, ""
+            for url, _ in candidate_urls(ctx, r, use_unpaywall):
+                hasil, alasan, path = download_one(ctx, project, r, url)
+                if hasil == "downloaded" or outcome != "manual":     # alasan yang bisa ditindaklanjuti didahulukan
+                    outcome, reason, used = hasil, alasan, url
+                if hasil in ("downloaded", "dry_run"):
+                    break
+            tambah_csv(ctx, project / "03_SOURCES" / "OA_DOWNLOAD_LOG.csv", DL_LOG_FIELDS, [{
+                "time": now_iso(), "record_id": r["record_id"], "title": r["title"][:120], "url": used, "result": outcome, "reason": reason,
+                "path": str(path or ""), "bytes": path.stat().st_size if path else "", "sha256": sha256_file(path) if path else ""}])
+            if outcome == "dry_run":
+                continue
+            s[outcome] = s.get(outcome, 0) + 1
+            if outcome == "downloaded":
+                r["access_status"], r["pdf_path"] = "downloaded", str(path.relative_to(project))
+                ctx.say("       " + ui.warnai("terunduh", "hijau"))
+            else:
+                kode, ket = sebab(reason)
+                r["notes"] = (r.get("notes", "") + f" [{now_iso()}] {outcome}: {reason}").strip()
                 r["access_status"] = "manual_access_required"
-                summary["manual"] += 1
-            elif outcome == "failed":
-                summary["failed"] += 1
-            gagal.append({"record_id": r["record_id"], "judul": r["title"], "doi": r.get("doi", ""), "url": used,
-                          "status": {"manual": "perlu unduh manual", "failed": "gagal"}.get(outcome, outcome), "alasan": reason})
-        time.sleep(0 if ctx.dry_run else 1.0)  # jeda sopan antarunduhan
+                catat_status(ctx, project, r["record_id"], kode, ket, "program")
+                ctx.say("       " + ui.warnai("belum: ", "kuning") + ui.redup(ket))
+            time.sleep(0 if ctx.dry_run or ctx._http_get else 1.0)    # jeda sopan antarunduhan
+    except KeyboardInterrupt:
+        ctx.say("\n" + ui.info("Dihentikan. Yang sudah terunduh tetap tersimpan. Pilih menu ini lagi untuk melanjutkan."))
+    finally:
+        if not ctx.dry_run:
+            _sesuaikan_master(ctx, project, master)
+            S.save_master(ctx, project, master)
+    sisa = tulis_belum(ctx, project)
+    ctx.say(ui.bagian("Hasil unduhan"))
+    ctx.say(ringkas_hasil(s))
+    if sisa:
+        ctx.say(ui.info(f"{len(sisa)} studi yang lolos masih belum punya PDF. Daftar judul, DOI, dan alasannya: {BELUM_F}"))
     if not ctx.dry_run:
-        S.save_master(ctx, project, master)
-    dest_sesi = project / "03_SOURCES" / folder
-    append_csv(ctx, project / "03_SOURCES" / "OA_DOWNLOAD_LOG.csv", DL_LOG_FIELDS, log)
-    if gagal and not ctx.dry_run:
-        dest_sesi.mkdir(parents=True, exist_ok=True)
-        ctx.write_csv(dest_sesi / "TIDAK_TERUNDUH.csv", ["record_id", "judul", "doi", "url", "status", "alasan"], gagal)
-    md = ["# Log unduhan OA", "", f"Dibuat: {now_iso()}", "",
-          "Program hanya mengunduh tautan PDF langsung yang disediakan metadata. Program tidak melewati CAPTCHA, login, paywall, robots.txt, atau kontrol akses lain.",
-          f"Sesi: {sesi}", f"Berhasil: {summary['downloaded']} | Perlu unduh manual: {summary['manual']} | Gagal: {summary['failed']} | Tanpa tautan: {summary['skipped']}"]
-    if not ctx.dry_run:
-        ctx.write_text(project / "03_SOURCES" / "OA_DOWNLOAD_README.md", "\n".join(md) + "\n", backup=True)
-    ctx.say(ringkas_hasil(summary))
-    if summary["downloaded"] and not ctx.dry_run:
-        buka_folder(ctx, dest_sesi)
-    if gagal:
-        ctx.say(f"Tidak terunduh: {len(gagal)} entri, dicatat di {dest_sesi / 'TIDAK_TERUNDUH.csv'}")
-    return {**summary, "folder": str(dest_sesi), "tidak_terunduh": len(gagal)}
+        proses.catat(ctx, project, "Unduh PDF", "Unduhan otomatis", ringkas_hasil(s).strip() + f" Sisa {len(sisa)}.")
+    return {**s, "folder": str(project / berkas.PDF_DIR), "tidak_terunduh": s["manual"] + s["failed"] + s["skipped"], "sisa": len(sisa)}
 
 
 def ringkas_hasil(s: dict) -> str:
-    return (f"Hasil sesi unduh: berhasil {s['downloaded']}, perlu unduh manual {s['manual']}, "
-            f"gagal {s['failed']}, tanpa tautan {s['skipped']}.")
+    return f"  {s['downloaded']} terunduh, {s['manual']} perlu dibuka di browser, {s['failed']} gagal, {s['skipped']} tanpa tautan."
 
 
-def perlu_manual(master: list[dict], project: Path) -> list[dict]:
-    """Rekaman yang perlu diambil lewat browser: yang ditandai manual, ditambah semua studi Y yang belum punya PDF.
-    Tanpa ini, studi Y yang hanya punya metadata tidak pernah ditawarkan di menu mana pun."""
-    from . import rob
-    y = {k for k, v in rob.muat_log_terbaru(project).items() if v["keputusan"] == "Y"}
-    antre = [r for r in master if r["access_status"] == "manual_access_required" or (r["record_id"] in y and r["access_status"] != "downloaded")]
-    return sorted(antre, key=lambda r: r["record_id"] not in y)          # studi Y lebih dulu
-
-
-def manual_queue(project: Path) -> list[dict]:
-    return perlu_manual(S.load_master(project), project)
+def unduh(ctx: Ctx, p: Path, boleh: list[str], use_unpaywall: bool = True, limit: int = 0) -> None:
+    """Menu unduh: selalu menampilkan apa yang sudah ada, dan menawarkan melanjutkan sisanya."""
+    ada = berkas.indeks_pdf(p)
+    kurang = [r for r in boleh if r not in ada]
+    status = baca_status(p)
+    baru = [r for r in kurang if r not in status]
+    ctx.say(ui.info(f"{len(boleh)} studi dipilih: {len(boleh) - len(kurang)} sudah punya PDF, {len(baru)} belum dicoba, {len(kurang) - len(baru)} pernah gagal."))
+    if not kurang:
+        ctx.say(ui.sukses("Semua studi sudah punya PDF."))
+        return
+    if baru and len(baru) < len(kurang):
+        from .screen import _pilih
+        j = _pilih(ctx, "Unduh yang mana?", [(f"Lanjutkan {len(baru)} yang belum dicoba", ""), (f"Coba semua {len(kurang)} yang belum ada", "Termasuk yang pernah gagal, misalnya karena situsnya sedang mati.")])
+        if j == "0":
+            return
+        kurang = baru if j == "1" else kurang
+    ctx.say(ui.redup("  Tekan Ctrl+C kapan saja untuk berhenti. Lanjutkan lewat menu yang sama."))
+    download_candidates(ctx, p, limit=limit, record_ids=kurang, use_unpaywall=use_unpaywall)
+    buka_folder(ctx, p / berkas.PDF_DIR)
 
 
 def best_manual_url(rec: dict) -> str:
@@ -251,168 +317,274 @@ def best_manual_url(rec: dict) -> str:
     return ""
 
 
-_STOP = {"with", "from", "that", "this", "their", "study", "review", "effect", "effects", "using", "based",
-         "among", "between", "into", "analysis", "clinical", "trial", "trials", "patients", "the", "and", "for"}
+# ------------------------------------------------------------ PDF yang diambil sendiri
+def _folder_unduhan(ctx: Ctx, p: Path) -> Path:
+    """Folder Unduhan browser: yang terakhir dipakai, atau yang diatur di Windows."""
+    from .jalur_ai import folder_unduhan
+    f = proses.ambil(p, "folder_unduhan")
+    return Path(f) if f and Path(f).is_dir() else folder_unduhan()
 
 
-def _norm(s: str) -> str:
-    return re.sub(r"[^a-z0-9]+", " ", (s or "").lower()).strip()
+def _adopt_pdf(ctx: Ctx, project: Path, rec: dict, pdf: Path) -> tuple[str, str, str]:
+    """Salin PDF ke folder proyek dengan nama studi. Berkas asli tidak diubah atau dipindah."""
+    try:
+        with open(pdf, "rb") as f:
+            if f.read(5) != b"%PDF-":
+                return "manual_access_required", "", "bukan PDF yang sah"
+    except OSError as e:
+        return "manual_access_required", "", f"tidak bisa dibaca: {e}"
+    dest = berkas.tujuan_pdf(project, rec)
+    if not dest.exists():
+        ctx.mkdir(dest.parent)
+        ctx.copy_file(pdf, dest)
+    rec["access_status"], rec["pdf_path"] = "downloaded", str(dest.relative_to(project))
+    return "downloaded", rec["pdf_path"], ""
 
 
-def cocok_pdf(nama_file: str, antrean: list[dict]) -> tuple[Optional[dict], float]:
-    """Cocokkan nama berkas PDF ke rekaman antrean: DOI (paling kuat) lalu kemiripan judul.
-    Mengembalikan (rekaman, skor). Rekaman None jika ambigu atau skor rendah."""
-    fn_compact = re.sub(r"[^a-z0-9]", "", nama_file.lower())
-    fn_words = set(_norm(Path(nama_file).stem).split())
-    skor_terbaik, rec_terbaik, skor_kedua = 0.0, None, 0.0
-    for r in antrean:
-        doi_c = re.sub(r"[^a-z0-9]", "", (r.get("doi") or "").lower())
-        if doi_c and len(doi_c) >= 8 and doi_c in fn_compact:
-            s = 1.0
-        else:
-            kata = {w for w in _norm(r.get("title", "")).split() if len(w) > 3 and w not in _STOP}
-            s = len(kata & fn_words) / len(kata) if kata else 0.0
-        if s > skor_terbaik:
-            skor_kedua, skor_terbaik, rec_terbaik = skor_terbaik, s, r
-        elif s > skor_kedua:
-            skor_kedua = s
-    if rec_terbaik is not None and skor_terbaik >= 0.6 and (skor_terbaik - skor_kedua >= 0.1 or skor_terbaik == 1.0):
-        return rec_terbaik, skor_terbaik
-    return None, skor_terbaik
-
-
-def _pdf_baru(folder: Path, sejak: float) -> list[Path]:
-    hasil = []
-    for p in sorted(Path(folder).glob("*.pdf")):
+def periksa_folder(ctx: Ctx, p: Path, folder: list[Path], antrean: list[dict], tanya: bool = True) -> dict:
+    """Cocokkan semua PDF di folder dengan studi yang belum punya PDF, memakai isi halaman pertamanya.
+    Kembalikan {"masuk": [(rid, nama)], "ganda": [...], "lain": n}. PDF yang sudah pernah diperiksa dan bukan milik studi mana pun dilewati."""
+    from .common import sha256_file as sha
+    sudah = set(proses.ambil(p, "pdf_bukan", []))
+    milik = {sha(f, 1 << 20): rid for rid, f in berkas.indeks_pdf(p).items() if f.exists()}
+    sisa, log = {r["record_id"]: r for r in antrean}, []
+    hasil: dict = {"masuk": [], "ganda": [], "lain": 0}
+    semua = sorted({f.resolve() for d in folder if d.is_dir() for f in d.glob("*.pdf")}, key=lambda f: -f.stat().st_mtime)
+    ragu = []
+    for f in semua:
         try:
-            if p.stat().st_mtime >= sejak and p.stat().st_size > 0:
-                with open(p, "rb") as f:
-                    if f.read(5) == b"%PDF-":
-                        hasil.append(p)
+            tanda = sha(f, 1 << 20)
         except OSError:
             continue
+        if tanda in milik:
+            hasil["ganda"].append((milik[tanda], f.name))
+            continue
+        if tanda in sudah or not sisa:
+            continue
+        teks = berkas.halaman_awal(f)
+        calon = berkas.kenali(teks, list(sisa.values()))
+        rec = berkas.yakin(calon)
+        if rec is None:
+            nama = berkas.kenali(re.sub(r"[_+.-]+", " ", f.stem), list(sisa.values()))
+            cocok_nama = berkas.yakin(nama)
+            if cocok_nama and len(teks.strip()) < 300:           # hasil pindai: isinya tidak terbaca, nama berkasnya jelas
+                rec = cocok_nama
+            elif cocok_nama or (calon and calon[0][0] >= 0.5):   # nama atau isinya mirip, tetapi belum pasti: tanya pengguna
+                ragu.append((f, tanda, nama if cocok_nama else calon))
+                continue
+            if rec is None:
+                pindai = not calon and time.time() - f.stat().st_mtime < 86400        # PDF pindai yang baru: mungkin milik studi, tanyakan
+                if pindai:
+                    ragu.append((f, tanda, []))
+                else:
+                    hasil["lain"] += 1
+                    sudah.add(tanda)
+                continue
+        _terima(ctx, p, rec, f, "dikenali dari isi PDF", hasil, sisa, log, milik, tanda)
+    for f, tanda, calon in ragu if tanya else []:
+        calon = [(k, r) for k, r in calon if r["record_id"] in sisa and k >= 0.3]
+        ctx.say(ui.entri(1, 1, f.name, "Program belum yakin PDF ini milik studi yang mana."))
+        pilihan = [r for _, r in calon] or list(sisa.values())[:30]
+        for i, r in enumerate(pilihan, 1):
+            ctx.say(f"  [{i:>2}] {r['title'][:ui.lebar() - 8]}")
+        j = ctx.ask("Nomor studinya (Enter = bukan salah satunya, b = buka PDF): ").strip().lower()
+        if j == "b":
+            from .editor import buka
+            buka(f)
+            j = ctx.ask("Nomor studinya (Enter = bukan salah satunya): ").strip()
+        if j.isdigit() and 1 <= int(j) <= len(pilihan):
+            _terima(ctx, p, pilihan[int(j) - 1], f, "dipilih pengguna", hasil, sisa, log, milik, tanda)
+        else:
+            sudah.add(tanda)
+    if not ctx.dry_run:
+        proses.simpan(p, pdf_bukan=sorted(sudah)[-3000:])
+        tambah_csv(ctx, p / "03_SOURCES" / "MANUAL_ACCESS_LOG.csv", MANUAL_LOG_FIELDS, log)
     return hasil
 
 
-def _tanya_mode(ctx: Ctx) -> str:
-    ctx.say("\n".join(ui.menu([
-        ("1", "Satu per satu: browser dibuka per rekaman, Anda tekan Enter setelah selesai"),
-        ("2", "Pindai folder Unduhan otomatis: buka semua, tekan Enter sekali di akhir"),
-        ("", ""),
-        ("0", "Batal"),
-    ])))
-    return ctx.ask("Pilih cara mengambil PDF manual [0-2]: ").strip()
+def _terima(ctx, p, rec, f, cara, hasil, sisa, log, milik, tanda) -> None:
+    outcome, path, alasan = _adopt_pdf(ctx, p, rec, f)
+    log.append({"time": now_iso(), "record_id": rec["record_id"], "url": best_manual_url(rec), "event": cara, "outcome": outcome, "pdf_path": path, "reason": alasan, "note": f"berkas asli: {f.name}"})
+    if outcome == "downloaded":
+        sisa.pop(rec["record_id"], None)
+        milik[tanda] = rec["record_id"]
+        hasil["masuk"].append((rec["record_id"], f.name))
+        ctx.say(ui.sukses(f"{f.name[:46]}  ->  {rec['title'][:ui.lebar() - 62]}"))
+    else:
+        ctx.say(ui.peringatan(f"{f.name}: {alasan}"))
 
 
-def run_manual_queue(ctx: Ctx, project: Path, only_id: Optional[str] = None, limit: int = 10,
-                     mode: Optional[str] = None, folder: Optional[str] = None) -> int:
-    """Antrean akses manual. Mode dan folder ditanyakan SEKALI di awal; tidak ada pertanyaan per rekaman
-    selain Enter (mode 1). PDF baru di folder dicocokkan otomatis, disalin, dan diberi nama Harvard.
-    Rekaman yang tidak terambil dicatat di TIDAK_TERUNDUH.csv (sesi ini)."""
-    project = Path(project)
-    master = S.load_master(project)
-    nomor_map = {r["record_id"]: i + 1 for i, r in enumerate(master)}
-    queue = [r for r in perlu_manual(master, project) if not only_id or r["record_id"] == only_id]
-    if only_id and not queue:
-        queue = [r for r in master if r["record_id"] == only_id]
-    if not queue:
-        ctx.say("Antrean browser manual kosong.")
-        return 0
-    queue = queue[:limit]
-    mode = mode if mode is not None else _tanya_mode(ctx)
-    if mode == "0" or mode == "":
-        ctx.say(ui.info("Dibatalkan. Antrean tetap."))
-        return 0
-    if mode not in ("1", "2"):
-        ctx.say(ui.peringatan("Pilihan tidak dikenal. Antrean tetap."))
-        return 0
-    default = str(Path.home() / "Downloads")
-    if folder is None:
-        folder = ctx.ask(f"Folder tempat browser menyimpan unduhan [{default}]: ").strip().strip('"') or default
-    folder_p = Path(folder)
-    sesi = time.strftime("SESI_%Y%m%d_%H%M%S")
-    tujuan = f"MANUAL_DOWNLOADS/{sesi}"
-    ctx.say(f"{len(queue)} rekaman diproses. Folder pindai: {folder_p}")
-    mulai = time.time()
-    for i, r in enumerate(queue, 1):
-        url = best_manual_url(r)
-        ctx.say(f"\n[{i}/{len(queue)}] {r.get('record_id')} — {r.get('title', '')[:90]}")
-        ctx.say(f"URL: {url or '(tidak ada URL)'}")
-        if url and not ctx.dry_run:
-            ctx.open_url(url)
-        if mode == "1" and not ctx.dry_run:
-            ctx.ask("Selesaikan di browser (CAPTCHA/login/persetujuan Anda sendiri), lalu tekan Enter... ")
-    if mode == "2" and not ctx.dry_run:
-        ctx.ask("\nSelesaikan semua di browser, lalu tekan Enter sekali untuk memindai folder... ")
-    if ctx.dry_run:
-        ctx.say("[DRY-RUN] pemindaian folder dan pencocokan dilewati.")
-        return len(queue)
+def _simpan_master(ctx: Ctx, p: Path, antrean: list[dict]) -> None:
+    master = S.load_master(p)
+    if _sesuaikan_master(ctx, p, master):
+        S.save_master(ctx, p, master)
+    tulis_belum(ctx, p)
 
-    baru = _pdf_baru(folder_p, mulai - 5)
-    sisa = {r["record_id"]: r for r in queue}
-    catatan: list[dict] = []
-    tidak_cocok: list[Path] = []
-    for p in baru:
-        rec, skor = cocok_pdf(p.name, list(sisa.values()))
-        if rec is None:
-            tidak_cocok.append(p)
-            continue
-        outcome, pdf_path, reason = _adopt_pdf(ctx, project, rec, p, tujuan, nomor_map.get(rec["record_id"]))
-        catatan.append({"time": now_iso(), "record_id": rec["record_id"], "url": best_manual_url(rec), "event": f"pindai {folder_p.name}; cocok skor {skor:.2f}",
-                        "outcome": outcome, "pdf_path": pdf_path, "reason": reason, "note": f"berkas asli: {p.name}"})
-        if outcome == "downloaded":
-            sisa.pop(rec["record_id"], None)
-            ctx.say(ui.sukses(f"{rec['record_id']} <- {p.name}"))
+
+def _tanya_alasan(ctx: Ctx, p: Path, r: dict) -> None:
+    for i, (_, t) in enumerate(ALASAN_PENGGUNA, 1):
+        ctx.say(f"  [{i}] {t}")
+    j = ctx.ask("Alasannya (nomor atau tulis sendiri, Enter = lewati): ").strip()
+    if j.isdigit() and 1 <= int(j) <= len(ALASAN_PENGGUNA):
+        catat_status(ctx, p, r["record_id"], *ALASAN_PENGGUNA[int(j) - 1], "Anda")
+    elif j:
+        catat_status(ctx, p, r["record_id"], "LAIN", j, "Anda")
+
+
+def daftar_belum(ctx: Ctx, p: Path, rows: list[dict], maks: int = 0) -> None:
+    for i, r in enumerate(rows[:maks] if maks else rows, 1):
+        ctx.say(f"\n  {ui.warnai(f'{i:>3}.', 'bold', 'cyan')} {ui.warnai(r['title'][:ui.lebar() - 8], 'bold')}")
+        ctx.say(f"       DOI: {r['doi'] or '(tidak ada)'}" + (f"   {r['url']}" if not r["doi"] and r["url"] else ""))
+        ctx.say(ui.redup(f"       {r['keterangan']}" + (" (menurut Anda)" if r["oleh"] == "Anda" else "")))
+    if maks and len(rows) > maks:
+        ctx.say(ui.redup(f"\n       dan {len(rows) - maks} lainnya, lihat {BELUM_F}"))
+
+
+def run_manual_queue(ctx: Ctx, project: Path, only_id: Optional[str] = None, limit: int = 0, mode: Optional[str] = None, folder: Optional[str] = None) -> int:
+    """PDF yang harus diambil lewat browser. Mengembalikan jumlah studi yang masih belum punya PDF saat menu dibuka."""
+    p = Path(project)
+    _simpan_master(ctx, p, [])
+    kotak = p / berkas.KOTAK
+    if not ctx.dry_run:
+        kotak.mkdir(parents=True, exist_ok=True)
+    awal = None
+    while True:
+        rows = [r for r in belum_punya(p) if not only_id or r["record_id"] == only_id]
+        if only_id and not rows:
+            rows = [{**r, "url": best_manual_url(r), "keterangan": "", "oleh": "", "kode": ""} for r in S.load_master(p) if r["record_id"] == only_id and only_id not in berkas.indeks_pdf(p)]
+        awal = len(rows) if awal is None else awal
+        if not rows:
+            ctx.say(ui.sukses("Semua studi yang lolos sudah punya PDF."))
+            return awal
+        aktif = [r for r in rows if r["kode"] not in AKHIR] or rows
+        unduhan = Path(folder) if folder else _folder_unduhan(ctx, p)
+        if mode is None:
+            from .screen import _pilih
+            ctx.say(ui.judul("Unduh manual"))
+            ctx.say(f"  {len(rows)} studi belum punya PDF" + (f", {len(rows) - len(aktif)} di antaranya Anda tandai tidak tersedia." if len(aktif) < len(rows) else "."))
+            ctx.say(ui.redup(f"  Folder yang diperiksa: {unduhan}  dan  {berkas.KOTAK}"))
+            j = _pilih(ctx, "Cara mengambil", [
+                ("Satu per satu", f"Browser dibuka untuk satu studi. Setelah diunduh, tekan Enter: PDF-nya dikenali sendiri, lalu lanjut ke berikutnya. Mulai dari yang tersisa ({len(aktif)})."),
+                ("Beberapa sekaligus", "Sepuluh tab dibuka bersama. Tekan Enter sekali setelah semuanya diunduh."),
+                ("Cek folder lagi", "Tidak membuka browser. Program memeriksa semua PDF di folder dan memasangkannya dari isinya."),
+                ("Lihat daftar yang belum ada", "Judul, DOI, dan alasannya. Daftarnya juga disalin ke clipboard dan disimpan sebagai CSV."),
+                ("Isi alasan tidak tersedia", "Misalnya situsnya mati atau berbayar. Masuk hitungan PRISMA sebagai tidak diperoleh."),
+                ("Periksa pasangan PDF", "Pastikan setiap PDF benar milik studinya, dan perbaiki yang tertukar."),
+                ("Ganti folder unduhan", str(unduhan))], "1")
         else:
-            ctx.say(ui.peringatan(f"{p.name}: {reason}"))
-    for p in tidak_cocok:
-        ctx.say(ui.info(f"Tidak cocok otomatis: {p.name}"))
-        jawab = ctx.ask(f"  Ketik ID rekaman untuk '{p.name}', atau Enter untuk lewati: ").strip()
-        if jawab and jawab in sisa:
-            rec = sisa[jawab]
-            outcome, pdf_path, reason = _adopt_pdf(ctx, project, rec, p, tujuan, nomor_map.get(jawab))
-            catatan.append({"time": now_iso(), "record_id": jawab, "url": best_manual_url(rec), "event": "dipilih pengguna",
-                            "outcome": outcome, "pdf_path": pdf_path, "reason": reason, "note": f"berkas asli: {p.name}"})
-            if outcome == "downloaded":
-                sisa.pop(jawab, None)
-    gagal: list[dict] = []
-    for r in queue:
-        if r["record_id"] in sisa:
-            alasan = "PDF tidak terdeteksi di folder unduhan (akses tidak tersedia atau belum diunduh)"
-            catatan.append({"time": now_iso(), "record_id": r["record_id"], "url": best_manual_url(r), "event": "pindai",
-                            "outcome": "manual_access_required", "pdf_path": "", "reason": alasan, "note": ""})
-            gagal.append({"record_id": r["record_id"], "judul": r.get("title", ""), "doi": r.get("doi", ""), "url": best_manual_url(r),
-                          "status": "belum terambil", "alasan": alasan})
-        r["notes"] = (r.get("notes", "") + f" [{now_iso()}] pindai manual: {'diambil' if r['record_id'] not in sisa else 'belum'}").strip()
-    if catatan:
-        append_csv(ctx, project / "03_SOURCES" / "MANUAL_ACCESS_LOG.csv", MANUAL_LOG_FIELDS, catatan)
-    dest = project / "03_SOURCES" / tujuan
-    if gagal:
-        dest.mkdir(parents=True, exist_ok=True)
-        ctx.write_csv(dest / "TIDAK_TERUNDUH.csv", ["record_id", "judul", "doi", "url", "status", "alasan"], gagal)
-    S.save_master(ctx, project, master)
-    diambil = len(queue) - len(sisa)
-    ctx.say(ui.sukses(f"Manual: {diambil} diambil, {len(sisa)} belum terambil."))
-    if gagal:
-        ctx.say(ui.info(f"Daftar belum terambil: {dest / 'TIDAK_TERUNDUH.csv'}"))
-    if diambil:
-        buka_folder(ctx, dest)
-    return len(queue)
+            j = mode
+        if j == "0":
+            return awal
+        batas = limit or None
+        if j == "1":
+            _satu_per_satu(ctx, p, aktif[:batas], [unduhan, kotak])
+        elif j == "2":
+            for i in range(0, len(aktif[:batas]), 10):
+                g = aktif[:batas][i:i + 10]
+                for r in g:
+                    ctx.say(f"  {r['title'][:ui.lebar() - 4]}\n{ui.redup('    ' + (r['url'] or '(tidak ada alamat)'))}")
+                    if r["url"]:
+                        ctx.open_url(r["url"])
+                k = ctx.ask(f"\nUnduh {len(g)} PDF di atas, lalu tekan Enter (q = berhenti): ").strip().lower()
+                periksa_folder(ctx, p, [unduhan, kotak], belum_punya(p))
+                if k == "q":
+                    break
+        elif j == "3":
+            r = periksa_folder(ctx, p, [unduhan, kotak], rows)
+            ctx.say(ui.info(f"{len(r['masuk'])} PDF baru dipasangkan, {len(r['ganda'])} sudah pernah masuk, {r['lain']} bukan milik studi yang belum punya PDF."))
+        elif j == "4":
+            daftar_belum(ctx, p, rows)
+            from .editor import salin_teks
+            if salin_teks("\n\n".join(f"{i}. {r['title']}\nDOI: {r['doi'] or '-'}\n{r['url']}" for i, r in enumerate(rows, 1))):
+                ctx.say(ui.sukses("Daftar judul dan DOI sudah disalin."))
+        elif j == "5":
+            for i, r in enumerate(aktif, 1):
+                ctx.say(ui.entri(i, len(aktif), r["title"], f"{r['doi'] or r['url']} | sekarang: {r['keterangan']}"))
+                _tanya_alasan(ctx, p, r)
+                if i < len(aktif) and ctx.ask("Enter = berikutnya, q = selesai: ").strip().lower() == "q":
+                    break
+        elif j == "6":
+            periksa_pasangan(ctx, p)
+        elif j == "7":
+            f = ctx.ask(f"Folder tempat browser menyimpan unduhan (Enter = {unduhan}): ").strip().strip('"')
+            if f and Path(f).is_dir():
+                proses.simpan(p, folder_unduhan=f)
+            elif f:
+                ctx.say(ui.peringatan("Folder itu tidak ditemukan. Tidak diganti."))
+        else:
+            ctx.say(ui.peringatan("Pilihan tidak dikenal."))
+        _simpan_master(ctx, p, [])
+        sisa = belum_punya(p)
+        ctx.say(ui.info(f"Sekarang {len(sisa)} studi belum punya PDF." if sisa else "Semua studi yang lolos sudah punya PDF."))
+        proses.catat(ctx, p, "Unduh PDF", "Unduhan manual", f"{awal - len(sisa) if awal > len(sisa) else 0} PDF masuk, sisa {len(sisa)}")
+        if mode is not None:
+            return awal
 
 
-def _adopt_pdf(ctx: Ctx, project: Path, rec: dict, p: Path, tujuan: str = "MANUAL_DOWNLOADS",
-               nomor: Optional[int] = None) -> tuple[str, str, str]:
-    """Salin PDF pengguna ke folder sesi dengan nama Harvard (berkas asli tidak diubah atau dipindah)."""
-    if not p.exists() or p.suffix.lower() != ".pdf":
-        return "manual_access_required", "", f"file tidak ditemukan atau bukan PDF: {p}"
-    with open(p, "rb") as f:
-        if f.read(5) != b"%PDF-":
-            return "manual_access_required", "", "file tidak berisi header PDF yang valid"
-    dest = pdf_dest(project, rec, tujuan, nomor)
-    if dest.exists():
-        return "downloaded", str(dest.relative_to(project)), "sudah ada"
-    ctx.mkdir(dest.parent)
-    ctx.copy_file(p, dest)
-    rec["access_status"] = "downloaded"
-    rec["pdf_path"] = str(dest.relative_to(project)) if not ctx.dry_run else str(dest)
-    return "downloaded", rec["pdf_path"], ""
+def _satu_per_satu(ctx: Ctx, p: Path, rows: list[dict], folder: list[Path]) -> None:
+    ctx.say(ui.tombol([("Enter", "sudah diunduh, periksa"), ("a", "tidak bisa, isi alasannya"), ("s", "lewati"), ("q", "berhenti, sisanya bisa dilanjutkan")]))
+    for i, r in enumerate(rows, 1):
+        ctx.say(ui.entri(i, len(rows), r["title"], f"{r['url'] or '(tidak ada alamat)'} | {r['keterangan']}"))
+        if r["url"]:
+            ctx.open_url(r["url"])
+        while True:
+            j = ctx.ask("Selesaikan di browser, lalu tekan Enter: ").strip().lower()
+            if j == "q":
+                return
+            if j == "a":
+                _tanya_alasan(ctx, p, r)
+            if j in ("a", "s"):
+                break
+            masuk = [x for x, _ in periksa_folder(ctx, p, folder, belum_punya(p) or rows)["masuk"]]
+            if r["record_id"] in masuk or r["record_id"] in berkas.indeks_pdf(p):
+                break
+            ctx.say(ui.peringatan("PDF studi ini belum terlihat. Tekan Enter untuk memeriksa lagi, a untuk mengisi alasan, atau s untuk melewati."))
+
+
+# ------------------------------------------------------------ memeriksa pasangan yang sudah ada
+def pasangan_salah(p: Path) -> list[tuple[dict, Path, dict | None]]:
+    """[(studi, PDF, studi sebenarnya atau None)] untuk PDF yang isinya jelas bukan artikel studi itu."""
+    y = set(studi_lolos(p))
+    lolos = [r for r in S.load_master(p) if r["record_id"] in y]
+    per, hasil = {r["record_id"]: r for r in lolos}, []
+    for rid, f in berkas.indeks_pdf(p).items():
+        teks = berkas.halaman_awal(f, 3) if rid in per else ""
+        if len(teks) < 400 or berkas.skor_isi(teks, per[rid]) >= 0.6:       # PDF pindai tidak bisa dinilai dari teksnya
+            continue
+        benar = berkas.yakin(berkas.kenali(teks, [r for r in lolos if r["record_id"] != rid]))
+        if benar or berkas.skor_isi(teks, per[rid]) < 0.35:
+            hasil.append((per[rid], f, benar))
+    return hasil
+
+
+def periksa_pasangan(ctx: Ctx, p: Path) -> int:
+    """Tampilkan PDF yang tertukar dan perbaiki setelah disetujui. PDF dan teks lama dipindah ke arsip, tidak dihapus."""
+    ctx.say(ui.redup("  Membaca halaman pertama setiap PDF..."))
+    salah = pasangan_salah(p)
+    if not salah:
+        ctx.say(ui.sukses("Semua PDF yang bisa dibaca cocok dengan studinya."))
+        return 0
+    n = 0
+    for i, (r, f, benar) in enumerate(salah, 1):
+        ctx.say(ui.entri(i, len(salah), r["title"], f"PDF-nya: {f.name}"))
+        ctx.say(f"  Isi PDF sebenarnya: {ui.warnai(benar['title'], 'bold', 'kuning')}" if benar else "  Isi PDF bukan artikel ini, dan bukan milik studi lain yang lolos.")
+        if ctx.ask("Perbaiki? [y/n] (Enter = y): ").strip().lower() == "n":
+            continue
+        if benar and benar["record_id"] not in berkas.indeks_pdf(p):
+            _adopt_pdf(ctx, p, benar, f)
+        arsip = p / berkas.ARSIP_PDF
+        arsip.mkdir(parents=True, exist_ok=True)
+        for x in (f, berkas.cari_teks_file(p, r["record_id"])):
+            if x and x.exists():
+                shutil.move(str(x), str(ctx.unique_path(arsip / x.name)))
+        for d in ("DATA_EKSTRAKSI", "RISIKO_BIAS"):                  # penilaian dan data dari PDF yang salah tidak boleh dipakai
+            x = p / "04_EXTRACTION" / d / f"{r['record_id']}.json"
+            if x.exists():
+                (x.parent / "cadangan").mkdir(exist_ok=True)
+                shutil.move(str(x), str(ctx.unique_path(x.parent / "cadangan" / x.name)))
+        catat_status(ctx, p, r["record_id"], "SALAH_ARTIKEL", "PDF sebelumnya milik artikel lain", "program")
+        n += 1
+    _simpan_master(ctx, p, [])
+    ctx.say(ui.sukses(f"{n} pasangan diperbaiki. Berkas lamanya ada di {berkas.ARSIP_PDF}."))
+    proses.catat(ctx, p, "Unduh PDF", "Pasangan PDF diperiksa", f"{n} dari {len(salah)} diperbaiki")
+    return n

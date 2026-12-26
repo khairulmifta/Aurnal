@@ -155,37 +155,72 @@ def test_a_ulang_tidak_menimpa_jawaban_final():
         # R1 sudah dinilai manual (D) sebelumnya
         rob.simpan_studi(p, "R0000001", {"record_id": "R0000001", "desain": "RCT", "alat": "RoB 2", "domain": [
             {"domain_no": 1, "nama": "Randomisasi", "pertanyaan": [{"no": "1.1", "teks": "x", "jawaban": "PN", "kutipan": "", "sumber": "D_manual"}], "penilaian_domain": "High", "sumber": "D_manual"}]})
-        rob.jalankan(CtxUji(["1", "1", "2"]), p, WB)   # Semua Y; sudah dinilai -> lewati; batch A
+        rob.jalankan(CtxUji(["1", "2"]), p, WB)        # semua Y; belum lengkap, jadi tidak dianggap selesai; batch A
         d = baca_json(p, "R0000001")
         q = {x["no"]: x for x in d_per(d)}
         assert q["1.1"]["jawaban"] == "PN" and q["1.1"]["sumber"] == "D_manual", q["1.1"]
         assert d["domain"][0]["penilaian_domain"] == "High"
 
-def test_revisi_mencadangkan_lalu_menilai_ulang():
+def _penuh(alat, jawaban="PN"):
+    dom = {}
+    for q in rob.muat_katalog(WB)[alat]["pertanyaan"]:
+        d = dom.setdefault(q["domain_no"], {"domain_no": int(q["domain_no"]), "nama": q["domain"], "pertanyaan": [], "penilaian_domain": "High"})
+        d["pertanyaan"].append({"no": q["no"], "teks": "x", "jawaban": jawaban, "kutipan": "", "catatan": f"alasan {q['no']}", "sumber": "D_manual"})
+    return list(dom.values())
+
+
+def test_lanjutkan_sisa_atau_nilai_ulang():
     with tempfile.TemporaryDirectory() as t:
         p = siapkan(Path(t))
-        rob.simpan_studi(p, "R0000001", {"record_id": "R0000001", "desain": "RCT", "alat": "RoB 2", "domain": [
-            {"domain_no": 1, "nama": "Randomisasi", "pertanyaan": [{"no": "1.1", "teks": "x", "jawaban": "PN", "kutipan": "", "sumber": "D_manual"}], "penilaian_domain": "High", "sumber": "D_manual"}]})
-        ctx = CtxUji(["1", "2", "2"])   # Semua Y; sudah dinilai -> revisi; batch A
-        rob.jalankan(ctx, p, WB)
+        rob.simpan_studi(p, "R0000001", {"record_id": "R0000001", "desain": "RCT", "alat": "RoB 2", "domain": _penuh("RoB 2")})
+        assert rob._sudah_dinilai(p, "R0000001") and not rob._sudah_dinilai(p, "R0000002")
+        rob.jalankan(CtxUji(["1", "1", "2"]), p, WB)   # semua Y; lanjutkan yang tersisa; batch A
+        assert all(q["sumber"] == "D_manual" for q in d_per(baca_json(p, "R0000001"))) and not (p / rob.KERJA / "cadangan").exists()
+        rob.jalankan(CtxUji(["1", "2", "2"]), p, WB)   # semua Y; nilai ulang semuanya; batch A
         cad = list((p / rob.KERJA / "cadangan").glob("R0000001_*.json"))
-        assert len(cad) == 1, "jawaban lama harus dicadangkan"
-        assert "PN" in cad[0].read_text(encoding="utf-8")
-        d = baca_json(p, "R0000001")
-        q = {x["no"]: x for x in d_per(d)}
-        assert q["1.1"]["sumber"] != "D_manual", q["1.1"]
+        assert len(cad) == 1 and "PN" in cad[0].read_text(encoding="utf-8")
+        assert not any(q["sumber"] == "D_manual" for q in d_per(baca_json(p, "R0000001")))
 
-def test_menu_docx_dan_lihat_tabel():
+
+def test_menu_tabel_gambar_dan_lampiran():
     from nrw import docx_ringkas
     with tempfile.TemporaryDirectory() as t:
         p = siapkan(Path(t))
-        rob.jalankan(CtxUji(["1", "2"]), p, WB)              # batch A
-        ctx = CtxUji(["2", "4", "5", "0"])                    # lihat ringkas, DOCX ringkas, DOCX detail, keluar
+        rob.simpan_studi(p, "R0000001", {"record_id": "R0000001", "studi": "Smith J (2020)", "desain": "RCT", "alat": "RoB 2", "domain": _penuh("RoB 2"), "penilaian_keseluruhan": "High"})
+        ctx = CtxUji(["3", "4", "5", "0"])                    # lihat hasil, tabel dan gambar, lampiran, keluar
         rob.menu(ctx, p, WB)
-        docx = p / rob.KERJA / "RISIKO_BIAS_RINGKAS.docx"
-        assert docx.exists() and docx_ringkas.periksa(docx) == [], docx
-        assert (p / rob.KERJA / "RISIKO_BIAS_DETAIL.docx").exists()
-        assert any("Tabel ringkas risiko bias" in x for x in ctx.keluaran)
+        for f in ("TABEL_RISIKO_BIAS.docx", "LAMPIRAN_RISIKO_BIAS.docx"):
+            assert docx_ringkas.periksa(p / rob.KERJA / f) == []
+        assert (p / rob.KERJA / "GAMBAR" / "RISIKO_BIAS_ROB_2.png").exists()
+        assert any("RINGKASAN RISIKO BIAS" in x for x in ctx.keluaran)
+
+
+def test_jawaban_seragam_dan_kembar_ditolak():
+    kat = rob.muat_katalog(WB)
+    item = lambda rid: {"rid": rid, "studi": rid, "judul": "x", "desain": "RCT", "alat": "RoB 2", "teks": "teks"}
+    def jwb(catatan): return {"domain": [{**d, "pertanyaan": [{**q, "jawaban": "NI", "catatan": catatan(q["no"])} for q in d["pertanyaan"]]} for d in _penuh("RoB 2")], "penilaian_keseluruhan": "High"}
+    raw = json.dumps({"R0000001": jwb(lambda n: "tidak ada informasi"), "R0000002": jwb(lambda n: "tidak ada informasi")})
+    hasil, masalah, lengkap, _ = rob._parse_fn_rob([item("R0000001"), item("R0000002")], kat)(raw)
+    assert not lengkap and not hasil and len(masalah) >= 2, masalah
+
+
+def test_desain_diputuskan_sekaligus(monkeypatch):
+    from nrw import jalur_ai
+    with tempfile.TemporaryDirectory() as t:
+        p = siapkan(Path(t))
+        bahan = {"R0000001": "Participants were randomly assigned"}
+        ok, masalah, _ = rob.periksa_desain({"desain": [{"id": "R0000001", "desain": "RCT", "kutipan": "were randomly assigned", "layak": "ya"}]}, bahan)
+        assert ok["R0000001"]["desain"] == "RCT" and not masalah
+        ok, masalah, _ = rob.periksa_desain({"desain": [{"id": "R0000001", "desain": "RCT", "kutipan": "kalimat karangan"}]}, bahan)
+        assert not ok and "kutipan" in masalah[0]
+        monkeypatch.setattr(jalur_ai, "kirim", lambda s, tugas, label: [x.simpan({"R0000001": {"desain": "RCT", "alasan": "acak", "kutipan": "", "layak": "tidak", "alasan_layak": "bukan topik"}}) for x in tugas])
+        s = rob.Sesi(CtxUji(["", "1"]), p, WB)                 # setujui semua, lalu keluarkan nomor 1
+        s.ctx.dry_run = False
+        s.ctx.log = lambda *a, **k: None
+        rob.desain_online(s, ["R0000001"])
+        assert baca_json(p, "R0000001")["alat"] == "RoB 2"
+        assert rob.muat_log_terbaru(p)["R0000001"]["keputusan"] == "T"
+
 
 def test_judul_tidak_terpotong():
     lines = rob.wrap("A very long title " * 12, indent="  ")
@@ -280,8 +315,9 @@ def test_ambil_teks_otomatis_gagal_tidak_berhenti():
     with tempfile.TemporaryDirectory() as t:
         p = siapkan(Path(t))
         (p / "04_EXTRACTION" / "TEXT_FOR_SIMILARITY" / "Lee_2021_R0000002.txt").unlink()
-        ctx = CtxUji(["1", "2"])   # semua Y; mode A
+        ctx = CtxUji(["1", "2", "2"])   # semua Y; cari PDF dulu; mode A
         rob.jalankan(ctx, p, WB)
+        assert baca_json(p, "R0000001")["domain"]
         assert any("Unduh otomatis tidak berhasil" in x or "tidak ada PDF open access" in x for x in ctx.keluaran)
 
 

@@ -40,7 +40,8 @@ def test_tabel_berwarna_dan_robvis():
         # Sel warna: RoB 2, studi R0000001 (baris 0), D2 = Some concerns (kolom 2) -> kuning
         with zipfile.ZipFile(hasil["docx"]) as z:
             xml = z.read("word/document.xml").decode("utf-8")
-        assert 'w:fill="FFEB9C"' in xml and 'w:fill="FFC7CE"' in xml and 'w:fill="C6EFCE"' in xml
+        assert all(f'w:fill="{w}"' in xml for w in (T.HIJAU, T.KUNING, T.MERAH))
+        assert len(hasil["gambar"]) == 2 and all(f.exists() for f in hasil["gambar"])        # satu gambar per alat, tanpa R
         assert "Penilaian risiko bias: RoB 2" in xml and "Penilaian risiko bias: AMSTAR 2" in xml
         assert "Critically low" in xml  # tampil apa adanya, warna merah
 
@@ -48,8 +49,13 @@ def test_tabel_berwarna_dan_robvis():
         with hasil["csv"].open(encoding="utf-8") as f:
             baris = list(csv.reader(f))
         assert baris[0] == ["Study", "D1", "D2", "D3", "D4", "D5", "Overall", "Weight"]
-        assert baris[1] == ["Smith J (2020)", "Low", "Some concerns", "High", "Low", "Low", "High", "1"]
+        assert baris[1] == ["Smith (2020)", "Low", "Some concerns", "High", "Low", "Low", "High", "1"]
         assert len(baris) == 3
+
+
+def test_label_studi_pendek_dan_unik():
+    studi = [{"record_id": "R1", "studi": "Tiwana G, Cock IE, (2024)"}, {"record_id": "R2", "studi": "Gagan Tiwana, Ian Cock (2024)"}, {"record_id": "R3", "studi": " (2022)", "judul": "Uji aktivitas ekstrak gambir pada tikus"}]
+    assert T.label_unik(studi) == {"R1": "Tiwana dkk. (2024a)", "R2": "Tiwana dkk. (2024b)", "R3": "Uji aktivitas ekstrak gambir (2022)"}
 
 
 def test_tanpa_penilaian_diberi_tahu():

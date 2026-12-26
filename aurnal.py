@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Aurnal: dari pencarian literatur sampai naskah narrative review. Menu interaktif dan baris perintah.
+"""Aurnal: dari pencarian literatur sampai naskah review (sistematis, cakupan, atau naratif). Menu interaktif dan baris perintah.
 Inti program hanya memakai pustaka standar Python. Pustaka tambahan dipakai bila ada (lihat requirements.txt)."""
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 from nrw import NAMA, __version__  # noqa: E402
-from nrw.common import TEMPLATES, Ctx, WorkbenchError, list_projects  # noqa: E402
+from nrw.common import TEMPLATES, Ctx, WorkbenchError, list_projects, nama_pendek  # noqa: E402
 
 TEMPLATE_NASKAH = "TEMPLATE_NASKAH.docx"
 
@@ -47,14 +47,36 @@ def cmd_diagnose(ctx, a):
 def cmd_new_project(ctx, a):
     from nrw import project as P
     title = a.title or ctx.ask("Judul/topik proyek: ")
-    p = P.create_project(ctx, title, a.scope or "", a.language)
+    jenis = a.jenis
+    if not jenis:
+        from nrw.common import JENIS
+        from nrw.screen import _pilih
+        j = _pilih(ctx, "Jenis tinjauan", [("Sistematis (disarankan)", "Kriteria jelas, dua penilai, risiko bias, dan diagram PRISMA 2020."),
+                                           ("Cakupan (scoping)", "Memetakan bukti di satu bidang. Risiko bias boleh dilewati."),
+                                           ("Naratif", "Pembahasan bebas per tema.")])
+        if j == "0":
+            return
+        jenis = list(JENIS)[int(j) - 1]
+    p = P.create_project(ctx, title, a.scope or "", a.language, jenis)
+    ctx.project = p.resolve()
     ctx.say(f"Proyek dibuat: {p}")
 
 
 def cmd_keywords(ctx, a):
     from nrw import keywords
     p = need_project(ctx, a)
-    r = keywords.generate(ctx, p, title=a.title, domain=a.domain or "", force=a.force)
+
+    def pilih_inti(blocks: dict) -> str:
+        nama = list(blocks)
+        if a.inti:
+            return next((n for n in nama if a.inti.lower() in n.lower() or a.inti.lower() in [t.lower() for t in blocks[n]]), "")
+        from nrw.screen import _pilih
+        try:
+            j = _pilih(ctx, "Konsep mana yang wajib ada di setiap artikel?", [(n.removeprefix("Blok_"), "; ".join(blocks[n][:6])) for n in nama])
+        except EOFError:                                             # dijalankan tanpa layar: pakai blok pertama
+            return ""
+        return nama[int(j) - 1] if j != "0" else ""
+    r = keywords.generate(ctx, p, title=a.title, domain=a.domain or "", force=a.force, pilih_inti=pilih_inti)
     ctx.say(f"{len(r['queries'])} query dibuat. Lihat 02_LITERATURE_MAP/KEYWORDS_AND_QUERY_PLAN.md")
 
 
@@ -74,7 +96,7 @@ def cmd_download(ctx, a):
         ctx.say(ui.peringatan("Tidak ada entri Y yang boleh diunduh. Tidak ada yang diunduh."))
         return
     ctx.say(f"Proyek: {p.name}")
-    access.download_candidates(ctx, p, limit=a.limit, record_ids=boleh, use_unpaywall=not a.no_unpaywall)
+    access.unduh(ctx, p, boleh, use_unpaywall=not a.no_unpaywall, limit=a.limit)
 
 
 def cmd_manual(ctx, a):
@@ -101,7 +123,7 @@ def cmd_extract(ctx, a):
     if a.pdf:
         r = [pdfextract.extract_pdf(ctx, Path(a.pdf), p / "04_EXTRACTION", a.paths, a.ocr)]
     else:
-        r = pdfextract.extract_project(ctx, p, a.paths, a.ocr)
+        r = pdfextract.extract_project(ctx, p, a.paths, a.ocr, ulang=a.ulang)
     ctx.say(f"{len(r)} PDF diproses. Lihat 04_EXTRACTION/EXTRACTION_REPORT.md")
 
 
@@ -113,14 +135,37 @@ def cmd_table_template(ctx, a):
         ctx.say(f"Template: {x}")
 
 
+def _tabel_berisi(f: Path) -> bool:
+    """True bila CSV punya setidaknya satu baris data, bukan hanya judul kolom atau baris contoh kosong."""
+    from nrw.common import read_csv_rows
+    if not f.exists():
+        return False
+    return any(sum(bool(str(v or "").strip()) for k, v in r.items() if k) >= 4 for r in read_csv_rows(f)[1])
+
+
+def _naskah(ctx, a, p, atribut: str = "docx") -> Path:
+    """Naskah yang diperiksa: yang disebut pengguna, atau naskah terbaru di proyek bila dikosongkan."""
+    isi = (getattr(a, atribut, "") or "").strip().strip('"')
+    if isi:
+        return Path(isi)
+    from nrw import berkas, ui
+    f = berkas.naskah_terbaru(p) if p else None
+    if not f:
+        raise WorkbenchError("Belum ada naskah di 09_NASKAH. Jalankan Ekspor naskah, atau isi alamat berkasnya.")
+    ctx.say(ui.info(f"Naskah: {f.name}"))
+    return f
+
+
 def _load_validate(ctx, a, p):
     from nrw import tables
     from nrw import ekstraksi
     src = Path(a.input) if a.input else p / "05_OUTLINE" / "TABLE_EXTRACTION_F26B.csv"
-    if not a.input and not src.exists() and any((p / ekstraksi.FOLDER).glob("R*.json")):
-        ekstraksi.bangun_tabel(p)                    # belum ada matriks manual: pakai hasil ekstraksi otomatis
+    if not a.input and not _tabel_berisi(src):       # matriks manual belum diisi: pakai hasil ekstraksi
+        if not any((p / ekstraksi.FOLDER).glob("R*.json")):
+            raise WorkbenchError("Tabel F26b masih kosong dan belum ada hasil ekstraksi. Jalankan menu Ekstraksi data, atau isi 05_OUTLINE/TABLE_EXTRACTION_F26B.csv.")
+        ekstraksi.bangun_tabel(p)
         src = p / ekstraksi.TABEL
-        ctx.say(f"Memakai tabel hasil ekstraksi otomatis: {src.relative_to(p)}")
+    ctx.say(f"Tabel yang dipakai: {src}")
     m = tables.load_matrix(src, Path(a.meta) if getattr(a, "meta", None) else None, sheet=getattr(a, "sheet", None), decimal_comma=ctx.config.get("decimal_comma", True))
     tables.validate(m, only_verified=getattr(a, "only_verified", False))
     return m
@@ -241,12 +286,12 @@ def cmd_arsip(ctx, a):
 
 def cmd_citation(ctx, a):
     from nrw import vancouver
-    src = Path(a.docx.strip().strip('"'))
+    p = need_project(ctx, a) if (a.project or ctx.project or not a.docx) else None
+    src = _naskah(ctx, a, p)
     if not src.is_file():
         ctx.say(f"File tidak ditemukan: {src}")
         ctx.say("Isi dengan path lengkap naskah (.docx, .txt, atau .md).")
         return 2
-    p = need_project(ctx, a) if (a.project or ctx.project) else None
     try:
         hasil = vancouver.periksa_file(src)
     except PermissionError as e:
@@ -268,7 +313,8 @@ def cmd_citation(ctx, a):
 
 def cmd_audit(ctx, a):
     from nrw import docx_audit
-    src = Path(a.docx.strip().strip('"'))
+    p = need_project(ctx, a) if (a.project or ctx.project or not a.docx) else None
+    src = _naskah(ctx, a, p)
     if src.is_dir():
         found = sorted(src.glob("*.docx"))
         ctx.say(f"Yang dimasukkan adalah FOLDER, bukan file DOCX: {src}")
@@ -284,15 +330,14 @@ def cmd_audit(ctx, a):
         ctx.say(f"File tidak ditemukan: {src}")
         ctx.say("Periksa ejaan path. Gunakan path lengkap file .docx, misalnya D:\\Naskah\\draf.docx")
         return 2
-    p = need_project(ctx, a) if (a.project or ctx.project) else None
     try:
         res = docx_audit.audit_file(ctx, src, render=a.render)
     except PermissionError as e:
         ctx.say(f"Tidak bisa membaca file (izin ditolak). Tutup file di Word jika sedang terbuka, lalu coba lagi. Detail: {e}")
         return 2
     out_dir = (p / "07_AUDIT") if p else ctx.wb_dir / "logs"
-    stem = Path(a.docx).stem
-    ctx.write_text(out_dir / f"DOCX_AUDIT_{stem}.md", docx_audit.report_md(res, Path(a.docx)))
+    stem = src.stem
+    ctx.write_text(out_dir / f"DOCX_AUDIT_{stem}.md", docx_audit.report_md(res, src))
     ctx.write_text(out_dir / f"DOCX_AUDIT_{stem}.json", docx_audit.to_json(res))
     cnt = {l: sum(1 for f in res["findings"] if f[0] == l) for l in ("ERROR", "WARN", "INFO")}
     ctx.say(f"Audit: {cnt}. Laporan: {out_dir / ('DOCX_AUDIT_' + stem + '.md')}")
@@ -306,12 +351,26 @@ def cmd_similarity(ctx, a):
     if a.old_dir:
         srcs += sorted(Path(a.old_dir).glob("*.docx")) + sorted(Path(a.old_dir).glob("*.md")) + sorted(Path(a.old_dir).glob("*.txt"))
     if not srcs:
-        ctx.say("Tidak ada pembanding. Ekstrak PDF dahulu atau gunakan --against.")
+        ctx.say("Tidak ada pembanding. Jalankan menu Baca teks PDF dulu.")
         return 1
-    s = similarity.check(ctx, Path(a.manuscript), srcs)
-    for r in s["results"][:10]:
-        ctx.say(f"  {r['source']}: frasa {r['phrase_cover'] * 100:.1f}% | n-gram {r['ngram']['overlap_of_A'] * 100:.1f}%")
-    ctx.say("Ingat: ini bukan Turnitin dan bukan jaminan bebas plagiarisme.")
+    from nrw import ui
+    from nrw.search import load_master
+    naskah = _naskah(ctx, a, p, "manuscript")
+    s = similarity.check(ctx, naskah, srcs, judul={r["record_id"]: r["title"] for r in load_master(p)})
+    n, sama = len(s["results"]), [r for r in s["results"] if r["phrases"]]
+    ctx.say(ui.bagian("Hasil cek kemiripan"))
+    ctx.say(f"  Dibandingkan dengan {n} sumber" + (f" ({s['ganda']} salinan ganda dilewati)." if s["ganda"] else "."))
+    ctx.say(f"  {len(sama)} sumber punya frasa yang sama, {n - len(sama)} tidak." + (" Teratas:" if sama else ""))
+    for i, r in enumerate(sama[:10], 1):
+        c = r["phrase_cover"]
+        ctx.say(f"  {i:>2}. {ui.warnai(f'{c * 100:>5.1f}%', 'hijau' if c < 0.02 else 'kuning' if c < 0.05 else 'merah')}  {r['source'][:ui.lebar() - 16]}")
+    if len(sama) > 10:
+        ctx.say(ui.redup(f"      dan {len(sama) - 10} sumber lain, lihat laporan."))
+    ctx.say(f"\n  Kemiripan total: {ui.warnai(f'''{s['total_cover'] * 100:.1f}%''', 'bold', s['warna'])}")
+    for b in ui.bungkus("Kesimpulan: " + s["kesimpulan"], "  "):
+        ctx.say(ui.warnai(b, "bold", s["warna"]))
+    ctx.say(ui.redup("  Hijau di bawah 5%, kuning 5 sampai 15%, merah di atasnya. Batas ini pedoman Aurnal, bukan skor Turnitin."))
+    ctx.say(f"  Laporan: 09_SIMILARITY{chr(92)}SIMILARITY_REPORT.md")
 
 
 def cmd_handover(ctx, a):
@@ -324,17 +383,19 @@ def cmd_handover(ctx, a):
 def cmd_screen(ctx, a):
     from nrw import screen as S
     p = need_project(ctx, a)
-    aksi = a.aksi
-    if not aksi:
-        from nrw import ui
-        ctx.say("\n" + ui.judul("Screening sebelum unduh"))
-        ctx.say("\n".join(ui.menu([(str(i), label) for i, (k, label) in enumerate(S.AKSI, 1)])))
-        pilih = ctx.ask("\nPilih nomor tahap > ").strip()
-        if not pilih.isdigit() or not (1 <= int(pilih) <= len(S.AKSI)):
-            ctx.say("Dibatalkan.")
-            return 0
-        aksi = S.AKSI[int(pilih) - 1][0]
-    return S.jalankan(ctx, p, aksi, workers=a.workers, paksa=a.paksa, n=a.n)
+    if not a.aksi:
+        return S.menu(ctx, p)
+    return S.jalankan(ctx, p, a.aksi, workers=a.workers, paksa=a.paksa, n=a.n)
+
+
+def cmd_prisma(ctx, a):
+    from nrw import screen as S
+    p = need_project(ctx, a)
+    try:
+        S._prisma(ctx, p)
+    except ValueError as e:
+        raise WorkbenchError(str(e))
+    return 0
 
 
 def cmd_keys(ctx, a):
@@ -381,20 +442,21 @@ def cmd_selftest(ctx, a):
 
 
 def build_parser():
-    ap = argparse.ArgumentParser(prog="aurnal", description=f"{NAMA} {__version__}: dari pencarian literatur sampai naskah narrative review")
+    from nrw.screen import AKSI_CLI
+    ap = argparse.ArgumentParser(prog="aurnal", description=f"{NAMA} {__version__}: dari pencarian literatur sampai naskah review")
     ap.add_argument("--folder-proyek", "--root", dest="root", default="", help="folder tempat semua proyek; kosong = pengaturan komputer ini")
     ap.add_argument("--project", help="nama/nomor proyek")
     ap.add_argument("--dry-run", action="store_true", help="tampilkan tindakan tanpa menulis/menjalankan jaringan")
     sub = ap.add_subparsers(dest="cmd")
     sub.add_parser("menu", help="menu interaktif")
     sub.add_parser("diagnose", help="cek dependency")
-    s = sub.add_parser("new-project"); s.add_argument("--title"); s.add_argument("--scope"); s.add_argument("--language", default="Indonesia")
-    s = sub.add_parser("keywords"); s.add_argument("--title"); s.add_argument("--domain"); s.add_argument("--force", action="store_true")
+    s = sub.add_parser("new-project"); s.add_argument("--title"); s.add_argument("--scope"); s.add_argument("--language", default="Indonesia"); s.add_argument("--jenis", choices=["sistematis", "cakupan", "naratif"])
+    s = sub.add_parser("keywords"); s.add_argument("--title"); s.add_argument("--domain"); s.add_argument("--inti", help="konsep yang wajib ada di setiap query"); s.add_argument("--force", action="store_true")
     s = sub.add_parser("search"); s.add_argument("--sources", help="Crossref,OpenAlex,EuropePMC,PubMed,Preprints,SemanticScholar,DOAJ,Zenodo (kosong = semua)"); s.add_argument("--year-from", type=int); s.add_argument("--year-to", type=int)
     s.add_argument("--language"); s.add_argument("--article-type", default="any", choices=["any", "article", "review"]); s.add_argument("--rows", type=int)
-    s = sub.add_parser("download"); s.add_argument("--limit", type=int, default=50); s.add_argument("--no-unpaywall", action="store_true")
-    s = sub.add_parser("manual"); s.add_argument("--record"); s.add_argument("--limit", type=int, default=20)
-    s = sub.add_parser("extract"); s.add_argument("--pdf"); s.add_argument("--paths", default="auto", help="auto | A | B | C | AB | ABC"); s.add_argument("--ocr", default="auto", choices=["auto", "off"])
+    s = sub.add_parser("download"); s.add_argument("--limit", type=int, default=0, help="0 = semua"); s.add_argument("--no-unpaywall", action="store_true")
+    s = sub.add_parser("manual"); s.add_argument("--record"); s.add_argument("--limit", type=int, default=0, help="0 = semua")
+    s = sub.add_parser("extract"); s.add_argument("--pdf"); s.add_argument("--paths", default="auto", help="auto | A | B | C | AB | ABC"); s.add_argument("--ocr", default="auto", choices=["auto", "off"]); s.add_argument("--ulang", action="store_true", help="baca lagi PDF yang teksnya sudah ada")
     sub.add_parser("rob")
     sub.add_parser("extract-data")
     sub.add_parser("table-template")
@@ -402,7 +464,7 @@ def build_parser():
         s = sub.add_parser(nm); s.add_argument("--input"); s.add_argument("--meta"); s.add_argument("--sheet"); s.add_argument("--only-verified", action="store_true")
         if nm == "table-build":
             s.add_argument("--template"); s.add_argument("--draft"); s.add_argument("--merge-cells", action="store_true"); s.add_argument("--append-unplaced", action="store_true"); s.add_argument("--force", action="store_true")
-    s = sub.add_parser("audit-docx"); s.add_argument("docx"); s.add_argument("--render", default="auto", choices=["auto", "off"])
+    s = sub.add_parser("audit-docx"); s.add_argument("docx", nargs="?", default="", help="kosong = naskah terbaru"); s.add_argument("--render", default="auto", choices=["auto", "off"])
     s = sub.add_parser("otomasi", help="jalankan otomatis sisa pekerjaan (risiko bias, ekstraksi, naskah); AI online bawaan")
     s.add_argument("--tahap", default="semua", choices=["semua", "ekstraksi", "rob", "naskah"])
     s.add_argument("--cara", choices=["satu", "paket", "folder"], help="cara kerja AI online; kosong = ditanyakan")
@@ -411,14 +473,15 @@ def build_parser():
     sub.add_parser("cara-ai", help="pilih cara kerja AI online dan uji tab VS Code")
     sub.add_parser("ekspor-naskah", help="tahap 11: naskah DOCX prosa dengan sitasi Vancouver dari draf pembahasan")
     sub.add_parser("arsip", help="tahap 12: salin keluaran final ke folder arsip baru + manifest SHA-256 (tidak menghapus)")
-    s = sub.add_parser("citation-check", help="tahap 10: periksa sitasi Vancouver (nomor, urutan, daftar pustaka, format)"); s.add_argument("docx")
-    s = sub.add_parser("similarity"); s.add_argument("manuscript"); s.add_argument("--against", nargs="*"); s.add_argument("--old-dir")
+    s = sub.add_parser("citation-check", help="tahap 10: periksa sitasi Vancouver (nomor, urutan, daftar pustaka, format)"); s.add_argument("docx", nargs="?", default="", help="kosong = naskah terbaru")
+    s = sub.add_parser("similarity"); s.add_argument("manuscript", nargs="?", default="", help="kosong = naskah terbaru"); s.add_argument("--against", nargs="*"); s.add_argument("--old-dir")
     s = sub.add_parser("handover"); s.add_argument("--zip", action="store_true")
-    s = sub.add_parser("screen", help="screening sebelum unduh: aturan, AI lokal (model di konfigurasi), kalibrasi, manual, ekspor")
-    s.add_argument("--aksi", choices=["kriteria", "aturan", "uji", "kalibrasi-cepat", "kalibrasi-cek", "ai", "manual", "ekspor"])
+    s = sub.add_parser("screen", help="screening judul dan abstrak; tanpa --aksi membuka menunya")
+    s.add_argument("--aksi", choices=AKSI_CLI)
     s.add_argument("--paksa", action="store_true", help="jalankan AI walau kalibrasi belum lulus (tidak disarankan)")
     s.add_argument("--n", type=int, default=0, help="jumlah entri (uji/kalibrasi)")
     s.add_argument("--workers", type=int, default=0, help="jumlah pekerja paralel untuk AI (0 = dari config)")
+    sub.add_parser("prisma", help="diagram alir PRISMA 2020 (DOCX, PNG, SVG) dari log")
     sub.add_parser("keys", help="pengaturan kunci Semantic Scholar dan email kontak")
     s = sub.add_parser("lokasi", help="lihat atau ganti folder penyimpanan proyek"); s.add_argument("--folder")
     s = sub.add_parser("buat-zip", help="buat ZIP Aurnal untuk laptop lain atau GitHub"); s.add_argument("--jenis", choices=["lengkap", "ringan", "keduanya"])
@@ -432,24 +495,25 @@ COMMANDS = {"diagnose": cmd_diagnose, "new-project": cmd_new_project, "keywords"
             "manual": cmd_manual, "extract": cmd_extract, "rob": cmd_rob, "extract-data": cmd_extract_data, "table-template": cmd_table_template, "table-validate": cmd_table_validate,
             "table-build": cmd_table_build, "audit-docx": cmd_audit, "citation-check": cmd_citation,
             "ekspor-naskah": cmd_ekspor, "arsip": cmd_arsip, "otomasi": cmd_otomasi, "naskah": cmd_naskah, "matriks": cmd_matriks, "cara-ai": cmd_cara_ai, "similarity": cmd_similarity, "handover": cmd_handover, "selftest": cmd_selftest,
-            "screen": cmd_screen, "keys": cmd_keys,
+            "screen": cmd_screen, "prisma": cmd_prisma, "keys": cmd_keys,
             "lokasi": cmd_lokasi, "buat-zip": cmd_buat_zip, "ikon": cmd_ikon, "pasang": cmd_pasang}
 
 # Halaman utama: perintah -> (nama pendek, penjelasan). Urutannya diatur GRUP_MENU.
 MENU = {
-    "new-project": ("Proyek baru", "Buat folder untuk satu topik review."),
+    "new-project": ("Proyek baru", "Buat folder untuk satu topik review: sistematis, cakupan, atau naratif."),
     "ganti-proyek": ("Ganti proyek", "Pilih proyek yang dikerjakan di sesi ini."),
     "keywords": ("Kata kunci", "Susun kata kunci dan kombinasi query dari judul."),
     "keys": ("Kunci dan email", "Kunci Semantic Scholar dan email kontak. Boleh dilewati."),
     "search": ("Cari literatur", "Delapan basis data sekaligus, duplikat digabung otomatis."),
-    "screen": ("Screening", "Saring judul dan abstrak menjadi Y (dipakai), R (ditinjau), atau T (ditolak)."),
-    "download": ("Unduh PDF", "PDF open access yang sah untuk studi Y."),
-    "manual": ("Browser manual", "Untuk PDF yang butuh login atau CAPTCHA. Anda yang mengunduh, program yang merapikan."),
-    "extract": ("Baca teks PDF", "Ubah PDF menjadi teks, termasuk hasil pindai (OCR)."),
-    "otomasi": ("Otomasi", "Kerjakan semua yang tersisa, dari risiko bias sampai naskah. Disarankan."),
-    "rob": ("Risiko bias", "Nilai mutu studi, lihat tabelnya, buat DOCX dan grafik."),
+    "screen": ("Screening", "Saring judul dan abstrak: lolos, ragu, atau ditolak. AI online bisa menilai semuanya sekaligus."),
+    "download": ("Unduh PDF", "PDF open access untuk semua studi yang lolos. Bisa dilanjutkan kapan saja."),
+    "manual": ("Unduh manual", "Untuk PDF yang harus dibuka di browser. Anda yang mengunduh, program mengenali isinya. Ada daftar yang belum ada."),
+    "extract": ("Baca teks PDF", "Ubah PDF menjadi teks, termasuk hasil pindai (OCR). Yang sudah dibaca dilewati."),
+    "otomasi": ("Otomasi", "Kerjakan semua yang tersisa sekaligus, dari risiko bias sampai naskah."),
+    "rob": ("Risiko bias", "Nilai mutu studi. Tabel lampu lalu lintas dan gambarnya langsung jadi."),
     "extract-data": ("Ekstraksi data", "Salin hasil penelitian ke tabel F26b. Angka dicek ke PDF."),
     "matriks": ("Matriks sintesis", "Satu DOCX berisi semua hasil dan risiko bias."),
+    "prisma": ("Diagram PRISMA", "PRISMA 2020 dalam DOCX dan PNG, dihitung otomatis dari log. Bahasa Indonesia dan Inggris."),
     "table-template": ("Template tabel", "Tabel F26b kosong untuk diisi sendiri di Excel."),
     "table-validate": ("Validasi tabel", "Periksa kelengkapan dan format tabel F26b."),
     "table-build": ("Bangun tabel DOCX", "Tabel F26b siap publikasi."),
@@ -471,9 +535,9 @@ MENU = {
 
 GRUP_MENU = [
     ("PERSIAPAN", "tahap 0 sampai 2", ["new-project", "ganti-proyek", "keywords"]),
-    ("PENCARIAN DAN SCREENING", "tahap 3", ["keys", "search", "screen"]),
+    ("PENCARIAN DAN SCREENING", "tahap 3", ["keys", "search", "screen", "prisma"]),
     ("PDF SUMBER", "tahap 4 dan 5", ["download", "manual", "extract"]),
-    ("ANALISIS", "tahap 7 dan 8", ["otomasi", "rob", "extract-data", "matriks", "table-template", "table-validate", "table-build"]),
+    ("ANALISIS", "tahap 7 dan 8", ["rob", "extract-data", "matriks", "table-template", "table-validate", "table-build", "otomasi"]),
     ("NASKAH", "tahap 9 sampai 12", ["naskah", "ekspor-naskah", "citation-check", "audit-docx", "similarity", "arsip"]),
     ("BANTUAN AI", "", ["cara-ai", "handover"]),
     ("SISTEM AURNAL", "", ["lokasi", "buat-zip", "ikon", "pasang", "diagnose", "selftest"]),
@@ -532,6 +596,33 @@ def ui_peringatan(msg: str) -> str:
     return ui.peringatan(msg)
 
 
+def _tanya_naskah(ctx: Ctx) -> str:
+    from nrw import berkas
+    f = berkas.naskah_terbaru(ctx.project) if ctx.project else None
+    return f"Alamat naskah (Enter = {f.name}): " if f else "Alamat naskah (.docx): "
+
+
+def jalankan_perintah(ctx: Ctx, cmd: str, args) -> int:
+    """Jalankan satu perintah, lalu catat di log proses dan perbarui diagram PRISMA bila tahapnya mengubah angkanya."""
+    from nrw import prisma, proses, status
+    rc = COMMANDS[cmd](ctx, args)
+    if ctx.project and not ctx.dry_run and cmd in CATAT:
+        try:
+            d = {nama: ket for _, nama, _, ket in status.baris(status.data(ctx.project))}
+            proses.catat(ctx, ctx.project, MENU[cmd][0], "Selesai dijalankan" if not rc else "Dijalankan, ada yang perlu diperiksa", d.get(CATAT[cmd], ""))
+        except Exception as e:  # noqa: BLE001 - log tidak boleh mengganggu pekerjaan
+            ctx.log("error", cmd="proses", error=f"{type(e).__name__}: {e}")
+        if cmd in ("search", "screen", "download", "manual", "rob"):
+            prisma.perbarui(ctx, ctx.project)
+    return rc
+
+
+# perintah -> baris status yang dicatat sebagai hasilnya
+CATAT = {"keywords": "Query", "search": "Pencarian, screening", "screen": "Pencarian, screening", "download": "Unduh PDF", "manual": "Unduh PDF", "extract": "Baca teks PDF",
+         "rob": "Risiko bias", "extract-data": "Ekstraksi data", "matriks": "Ekstraksi data", "table-build": "Ekstraksi data", "otomasi": "Tema dan draf", "naskah": "Tema dan draf",
+         "ekspor-naskah": "Naskah", "citation-check": "Naskah", "audit-docx": "Naskah", "similarity": "Naskah", "arsip": "Arsip"}
+
+
 def interactive(ctx: Ctx, ap):
     from nrw import lokasi, pasang, ui
     ui.init_konsol()
@@ -552,7 +643,7 @@ def interactive(ctx: Ctx, ap):
             ctx.say(ui.bagian("Pilih proyek aktif untuk sesi ini"))
             pilih_proyek_aktif(ctx)
     while True:
-        ctx.say(f"\n  {ui.redup('Proyek:')} {ui.warnai(ctx.project.name.removeprefix('Jurnal Narrative Review - ') if ctx.project else TEKS_BELUM_PROYEK, 'bold')}")
+        ctx.say(f"\n  {ui.redup('Proyek:')} {ui.warnai(nama_pendek(ctx.project) if ctx.project else TEKS_BELUM_PROYEK, 'bold')}")
         panel, saran = render_status(ctx)
         if panel:
             ctx.say(panel)
@@ -578,14 +669,14 @@ def interactive(ctx: Ctx, ap):
             continue
         extra: list[str] = []
         if cmd == "audit-docx":
-            extra = [ctx.ask("Path file DOCX: ").strip().strip('"')]
+            extra = [ctx.ask(_tanya_naskah(ctx)).strip().strip('"')]
         elif cmd == "similarity":
-            extra = [ctx.ask("Path naskah (DOCX/MD/TXT): ").strip().strip('"')]
+            extra = [ctx.ask(_tanya_naskah(ctx)).strip().strip('"')]
             old = ctx.ask("Folder versi lama untuk dibandingkan (kosong = lewati): ").strip().strip('"')
             if old:
                 extra += ["--old-dir", old]
         elif cmd == "citation-check":
-            extra = [ctx.ask("Path naskah (.docx/.md/.txt): ").strip().strip('"')]
+            extra = [ctx.ask(_tanya_naskah(ctx)).strip().strip('"')]
         elif cmd in ("table-validate", "table-build"):
             f = ctx.ask("Path CSV/XLSX (kosong = matriks proyek atau hasil ekstraksi otomatis): ").strip().strip('"')
             if f:
@@ -599,7 +690,7 @@ def interactive(ctx: Ctx, ap):
                 extra += ["--year-to", y2]
         try:
             args = ap.parse_args((["--dry-run"] if ctx.dry_run else []) + [cmd] + extra)
-            COMMANDS[cmd](ctx, args)
+            jalankan_perintah(ctx, cmd, args)
         except WorkbenchError as e:
             ctx.say("\n" + ui.galat(str(e)))
         except KeyboardInterrupt:
@@ -629,7 +720,7 @@ def main(argv=None) -> int:
                 return 2
         return interactive(ctx, ap)
     try:
-        rc = COMMANDS[a.cmd](ctx, a)
+        rc = jalankan_perintah(ctx, a.cmd, a)
         return int(rc or 0)
     except WorkbenchError as e:
         print(f"[GALAT] {e}", file=sys.stderr)

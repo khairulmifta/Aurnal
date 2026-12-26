@@ -24,7 +24,10 @@ from . import NAMA, __version__
 
 _LOG_LOCK = threading.Lock()
 
-PROJECT_PREFIX = "Jurnal Narrative Review - "
+PROJECT_PREFIX = "Jurnal Review - "
+PREFIX_LAMA = ("Jurnal Narrative Review - ",)                            # proyek dari versi 1.0 tetap dikenali
+JENIS = {"sistematis": ("tinjauan sistematis", "systematic review"), "cakupan": ("tinjauan cakupan (scoping review)", "scoping review"),
+         "naratif": ("tinjauan naratif", "narrative review")}
 PROTECTED_DIR_NAMES = {"Acuan Format", "Guideline Narrative Review"}   # folder acuan milik pengguna, bila ada di folder proyek
 TEMPLATES = "templates"                                                 # acuan bawaan di folder sistem
 KONFIG = Path("config") / "aurnal_config.json"                          # bawaan, ikut dibagikan
@@ -403,6 +406,19 @@ def find_exe(name: str, wb_dir: Optional[Path] = None) -> Optional[str]:
     return None
 
 
+def modul_pdf():
+    """PyMuPDF, atau None bila belum terpasang. Nama modul lamanya (fitz) dipakai hanya sebagai cadangan."""
+    try:
+        import pymupdf
+        return pymupdf
+    except ImportError:
+        try:
+            import fitz  # type: ignore
+            return fitz
+        except ImportError:
+            return None
+
+
 def py_module_available(name: str) -> bool:
     import importlib.util
     try:
@@ -420,11 +436,25 @@ def _terakhir_dipakai(d: Path) -> float:
     return max((f.stat().st_mtime for f in d.iterdir() if f.is_file()), default=d.stat().st_mtime)
 
 
+def nama_pendek(p: Path) -> str:
+    """Nama proyek tanpa awalan folder."""
+    return next((p.name[len(a):] for a in (PROJECT_PREFIX, *PREFIX_LAMA) if p.name.startswith(a)), p.name)
+
+
+def jenis_review(p: Path) -> str:
+    """'sistematis', 'cakupan', atau 'naratif'. Proyek lama tanpa keterangan dianggap sistematis."""
+    try:
+        j = json.loads(read_text_any(Path(p) / "PROJECT_MANIFEST.json")).get("jenis_review", "")
+    except (OSError, ValueError, AttributeError):
+        j = ""
+    return j if j in JENIS else "sistematis"
+
+
 def list_projects(root: Path) -> list[Path]:
     root = Path(root)
     if not root.is_dir():
         return []
-    items = [d for d in root.iterdir() if d.is_dir() and d.name.startswith(PROJECT_PREFIX.strip())]
+    items = [d for d in root.iterdir() if d.is_dir() and d.name.startswith((PROJECT_PREFIX.strip(), *(x.strip() for x in PREFIX_LAMA)))]
     return sorted(items, key=_terakhir_dipakai, reverse=True)
 
 

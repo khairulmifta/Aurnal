@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""Tahap 9: kerangka naskah narrative review mengikuti struktur dua naskah acuan milik penulis.
+"""Tahap 9: kerangka naskah menurut jenis tinjauannya. Tinjauan sistematis dan cakupan memakai susunan PRISMA 2020 (ada bagian HASIL),
+tinjauan naratif memakai Pendahuluan, Metode, Pembahasan, Kesimpulan.
 Bagian yang belum ada isinya diberi penanda [BELUM DITULIS]. Tabel memakai data ekstraksi yang sudah ada.
-Naskah acuan hanya dibaca sebagai struktur. Tidak ada kalimat dari naskah itu yang disalin.
 Sumber: 04_EXTRACTION/DATA_EKSTRAKSI/R*.json. Tidak ada jaringan."""
 from __future__ import annotations
 
@@ -9,13 +9,14 @@ import json
 from pathlib import Path
 
 from nrw import docx_ringkas, ekstraksi
+from nrw.common import JENIS, jenis_review
 
-KELUARAN = Path("09_NASKAH") / "KERANGKA_NARRATIVE_REVIEW.docx"
+KELUARAN = Path("09_NASKAH") / "KERANGKA_NASKAH.docx"
 BELUM = "[BELUM DITULIS]"
 
-# Urutan bagian sama dengan kedua naskah acuan.
-BAGIAN_UTAMA = ["PENDAHULUAN", "METODE", "PEMBAHASAN", "KESIMPULAN"]
 SUB_METODE = ["Jenis Tinjauan dan Cakupan", "Penelusuran Literatur", "Seleksi dan Ekstraksi", "Sintesis dan Penyajian Data"]
+SUB_METODE_PRISMA = ["Protokol dan Registrasi", "Kriteria Kelayakan", "Sumber Informasi dan Strategi Pencarian", "Proses Seleksi", "Ekstraksi Data", "Penilaian Risiko Bias", "Metode Sintesis"]
+SUB_HASIL = ["Seleksi Studi", "Karakteristik Studi", "Risiko Bias", "Hasil Sintesis"]
 SUB_PEMBAHASAN_AKHIR = ["Sintesis Terapeutik", "Keterbatasan", "Arah Penelitian Selanjutnya"]
 HEADERS_TABEL = ["Penulis, tahun", "Model studi", "Sampel (n)", "Intervensi (dosis, durasi)",
                  "Pembanding", "Parameter uji (satuan)", "Hasil (Sampel vs Pembanding)"]
@@ -59,22 +60,37 @@ def _baris_tabel(d: dict) -> list[list[str]]:
     return rows
 
 
+def _kalimat_seleksi(p: Path) -> str:
+    """Angka seleksi dari log, supaya bagian Hasil sama dengan diagram PRISMA."""
+    from nrw import prisma
+    d = prisma.data(p)
+    if not d["unik"]:
+        return BELUM
+    return (f"Angka dari log Aurnal: {d['teridentifikasi']} rekaman teridentifikasi, {d['duplikat']} duplikat dihapus, {d['disaring']} disaring, "
+            f"{d['dicari']} laporan dicari, {d['diikutkan']} studi diikutkan. Lihat 02_LITERATURE_MAP/PRISMA. {BELUM}")
+
+
 def buat(p: Path) -> dict:
+    jenis = jenis_review(p)
+    prisma_ = jenis != "naratif"
+    bab_data = "HASIL" if prisma_ else "PEMBAHASAN"
     data = _muat_ekstraksi(p)
     bagian = []
     def teks(judul, catatan=BELUM):
         bagian.append({"judul": judul, "headers": ["Keterangan"], "rows": [[catatan]], "catatan": ""})
 
-    bagian.append({"judul": "Judul: [BELUM DITULIS]", "headers": ["Bagian naskah"], "rows": [["Abstract dan Abstrak [BELUM DITULIS]; kata kunci [BELUM DITULIS]"]], "catatan": ""})
+    bagian.append({"judul": "Judul: [BELUM DITULIS]", "headers": ["Bagian naskah"], "rows": [[f"Jenis: {JENIS[jenis][0]}. Sebutkan jenisnya di judul."], ["Abstract dan Abstrak [BELUM DITULIS]; kata kunci [BELUM DITULIS]"]], "catatan": ""})
     teks("PENDAHULUAN")
-    teks("METODE: " + "; ".join(SUB_METODE), "Isi tiap sub-bagian metode [BELUM DITULIS]. Cakupan, basis data, kriteria inklusi, dan proses ekstraksi harus sesuai dengan yang benar-benar dilakukan.")
+    teks("METODE: " + "; ".join(SUB_METODE_PRISMA if prisma_ else SUB_METODE), "Isi tiap sub-bagian metode [BELUM DITULIS]. Cakupan, basis data, kriteria inklusi, dan proses ekstraksi harus sesuai dengan yang benar-benar dilakukan.")
+    if prisma_:
+        teks("HASIL: " + "; ".join(SUB_HASIL), _kalimat_seleksi(p))
     if data:
         baris = [r for d in data for r in _baris_tabel(d)]
-        bagian.append({"judul": f"PEMBAHASAN: Tabel 1. Hasil ekstraksi sementara ({len(data)} studi, {len(baris)} baris)",
+        bagian.append({"judul": f"{bab_data}: Tabel 1. Hasil ekstraksi sementara ({len(data)} studi, {len(baris)} baris)",
                        "headers": HEADERS_TABEL, "rows": baris,
                        "catatan": "Tabel sementara. Setelah semua studi selesai, kelompokkan per tema dan beri judul tema pada tiap tabel. NR = tidak dilaporkan."})
     else:
-        teks("PEMBAHASAN: Tabel 1 (ekstraksi) [BELUM ADA DATA]")
+        teks(f"{bab_data}: Tabel 1 (ekstraksi) [BELUM ADA DATA]")
     teks("PEMBAHASAN: tema per tema [BELUM DITULIS]", "Susun tema setelah ekstraksi lengkap. Tiap tema: jabarkan temuan, bandingkan antar-studi, dan rujuk tabel yang sesuai.")
     teks("PEMBAHASAN: " + "; ".join(SUB_PEMBAHASAN_AKHIR), "Isi sub-bagian ini [BELUM DITULIS].")
     teks("KESIMPULAN")

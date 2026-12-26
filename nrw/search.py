@@ -821,17 +821,25 @@ def master_path(project: Path) -> Path:
     return Path(project) / "02_LITERATURE_MAP" / "CANDIDATES_MASTER.csv"
 
 
+_MASTER_BACA: dict = {}
+
+
 def load_master(project: Path) -> list[dict]:
+    """Daftar kandidat. Hasil baca disimpan di memori selama berkasnya tidak berubah; yang dikembalikan selalu salinan."""
     p = master_path(project)
     if not p.exists():
         return []
-    _, rows = read_csv_rows(p)
-    out = []
-    for r in rows:
-        d = _blank()
-        d.update({k: (v or "") for k, v in r.items() if k in REC_FIELDS})
-        out.append(d)
-    return out
+    st = p.stat()
+    kunci = (str(p), st.st_mtime_ns, st.st_size)
+    if _MASTER_BACA.get("kunci") != kunci:
+        _, rows = read_csv_rows(p)
+        out = []
+        for r in rows:
+            d = _blank()
+            d.update({k: (v or "") for k, v in r.items() if k in REC_FIELDS})
+            out.append(d)
+        _MASTER_BACA.update(kunci=kunci, isi=out)
+    return [dict(r) for r in _MASTER_BACA["isi"]]
 
 
 def save_master(ctx: Ctx, project: Path, records: list[dict]) -> None:

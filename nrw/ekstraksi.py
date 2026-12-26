@@ -27,6 +27,7 @@ KOLOM = ["TABLE_ID", "ROW_ID", "STUDY_ID", "PENULIS_TAHUN", "MODEL_STUDI", "SAMP
          "RESULT_TYPE", "HASIL_DESKRIPTIF", "LOKASI_SUMBER", "STATUS_VERIFIKASI", "CATATAN_TABEL"]
 ISIAN = ["MODEL_STUDI", "SAMPEL_N", "INTERVENSI", "DOSIS_DURASI", "PEMBANDING", "PARAMETER", "SATUAN",
          "NILAI_SAMPEL", "NILAI_PEMBANDING", "P_VALUE", "SIGNIFIKANSI", "RESULT_TYPE", "HASIL_DESKRIPTIF", "LOKASI_SUMBER"]
+ISIAN_AI = ISIAN + ["KUTIPAN"]                             # KUTIPAN disimpan di JSON sebagai bukti, tidak masuk tabel F26b
 NUMERIK = ["SAMPEL_N", "NILAI_SAMPEL", "NILAI_PEMBANDING", "P_VALUE"]
 ST_OK, ST_CEK = "verified", "needs_check"
 FOLDER = Path("04_EXTRACTION") / "DATA_EKSTRAKSI"
@@ -34,15 +35,24 @@ TABEL = Path("05_OUTLINE") / "TABEL_EKSTRAKSI_OTOMATIS.csv"
 BATAS_BATCH = 120_000   # karakter per prompt batch untuk AI online; bisa diubah
 SISTEM = ("Anda mengekstrak hasil penelitian dari teks. Hanya tulis hasil yang tertulis eksplisit di teks. "
           "Salin angka persis seperti tertulis (termasuk koma, titik, <, >). Jangan menghitung, menebak, atau mengarang. "
+          "Baca teksnya dan isi setiap baris sendiri; jangan memakai skrip atau pencarian pola. "
           "Jika tidak ada hasil, kembalikan daftar kosong.")
 FORMAT_SATU = 'Keluarkan hanya JSON: {"baris": [ {...}, ... ]}.'
 FORMAT_BATCH = ('Keluarkan hanya satu objek JSON. Kuncinya adalah record_id tiap studi (misalnya "R0000001"), '
                 'nilainya {"baris": [ {...}, ... ]}. Sertakan SEMUA studi yang diberikan, walau hasilnya kosong.')
-ATURAN_KOLOM = ('RESULT_TYPE: tulis "numeric" bila NILAI_SAMPEL berisi angka, selain itu "descriptive". '
+ATURAN_KOLOM = ('Satu baris = satu parameter, satu kelompok perlakuan, satu pembanding. '
+                'INTERVENSI: bahan yang diberikan, bukan judul artikel. '
+                'PEMBANDING: kelompok kontrol atau pembanding, misalnya "klorheksidin 0,2%" atau "kontrol negatif", bukan potongan kalimat. '
+                'PARAMETER: yang diukur, misalnya "zona hambat S. mutans". SATUAN: satuannya saja, misalnya "mm". '
+                'RESULT_TYPE: tulis "numeric" bila NILAI_SAMPEL berisi angka, selain itu "descriptive". '
                 'SIGNIFIKANSI: "signifikan", "tidak signifikan", atau "NR". '
-                'SAMPEL_N: deskripsi sampel lalu jumlah dalam kurung, contoh "tikus C57BL/6 (6)" atau "sel DPSC (NR)". '
+                'SAMPEL_N: deskripsi sampel lalu jumlah dalam kurung, contoh "tikus Wistar (6)" atau "S. mutans, ulangan (3)". '
                 'MODEL_STUDI, SAMPEL_N, INTERVENSI, DOSIS_DURASI, PEMBANDING: tulis "NR" bila teks memang tidak melaporkannya. '
-                'P_VALUE: contoh "<0,05" atau "=0,032". Kolom lain yang tidak ada di teks dikosongkan.\n')
+                'P_VALUE: contoh "<0,05" atau "=0,032". Cari di seluruh teks, termasuk tabel, keterangan tabel, dan bagian "Kalimat yang memuat nilai p" di akhir bahan; satu nilai p boleh dipakai untuk beberapa baris bila memang berlaku untuk semuanya. '
+                'KUTIPAN: kalimat atau baris tabel persis dari teks yang memuat angkanya, paling banyak 40 kata. '
+                'HASIL_DESKRIPTIF: satu kalimat ringkas dengan kata Anda sendiri. '
+                'Hanya luaran penelitian ini, bukan angka dari pustaka lain, dan paling banyak 40 baris. Kolom lain yang tidak ada di teks dikosongkan.\n')
+MAKS_BARIS = 80
 WAJIB_NR = ["MODEL_STUDI", "SAMPEL_N", "INTERVENSI", "DOSIS_DURASI", "PEMBANDING", "HASIL_DESKRIPTIF"]
 PENANDA_PROMPT = ("TEKS STUDI:", "=== STUDI ")
 
@@ -95,9 +105,20 @@ def nilai_ada(kolom: str, nilai: str, teks: str) -> bool:
     return len(angka) > 1 and all(ada_di_teks(a, teks) for a in angka)
 
 
-def verifikasi(baris: dict, teks: str) -> tuple[str, str]:
-    """(status, catatan). ST_OK hanya bila semua angka ditemukan di teks dan lokasi diisi."""
+def verifikasi(baris: dict, teks: str, manual: bool = False) -> tuple[str, str]:
+    """(status, catatan). ST_OK hanya bila semua angka ada di teks, lokasinya jelas, dan kutipannya memuat angka hasilnya.
+    Angka yang ada di teks saja belum cukup, karena bisa dipasangkan dengan parameter yang salah. manual = diisi pengguna sendiri."""
     catatan = []
+    kut = (baris.get("KUTIPAN") or "").strip()
+    if not manual:
+        if not kut:
+            catatan.append("tanpa kutipan sumber")
+        elif not rob.kutipan_ada(kut, teks) and not all(ada_di_teks(a, teks) for a in angka_dalam(kut) or ["-"]):
+            catatan.append("kutipan tidak ditemukan di teks")
+        else:
+            luar = [a for k in ("NILAI_SAMPEL", "P_VALUE") for a in angka_dalam(baris.get(k) or "") if (baris.get(k) or "").upper() != "NR" and not ada_di_teks(a, kut)]
+            if luar:
+                catatan.append(f"angka {', '.join(luar[:3])} tidak ada di kutipannya")
     for k in NUMERIK:
         nilai = (baris.get(k) or "").strip()
         if nilai and nilai.upper() not in ("NR", "NA") and not nilai_ada(k, nilai, teks):
@@ -139,22 +160,22 @@ def _bagian_teks(teks: str) -> str:
 
 
 def bangun_prompt(meta: dict, teks: str) -> tuple[str, bool]:
-    kunci = ", ".join(ISIAN)
+    kunci = ", ".join(ISIAN_AI)
     prompt = (f"Studi: {meta.get('penulis_tahun', '')}\nJudul: {meta.get('judul', '')}\n\n"
               f"Setiap baris memuat kunci: {kunci}.\n{ATURAN_KOLOM}"
               "LOKASI_SUMBER: halaman, nomor tabel, atau nomor gambar tempat angka tertulis.\n"
-              f"{FORMAT_SATU}\n\nTEKS STUDI:\n{_bagian_teks(teks)}")
+              f"{FORMAT_SATU}\n\nTEKS STUDI:\n{_bagian_teks(teks)}\n{bagian_nilai_p(teks)}")
     return prompt, "[TEKS DIPOTONG]" in prompt
 
 
 def bangun_batch(bagian: list[tuple[str, dict, str]]) -> str:
     """bagian: [(rid, meta, teks)]. Satu teks prompt berisi banyak studi."""
-    kunci = ", ".join(ISIAN)
+    kunci = ", ".join(ISIAN_AI)
     isi = [f"{SISTEM}\n\nSetiap baris memuat kunci: {kunci}.\n{ATURAN_KOLOM}"
            f"LOKASI_SUMBER: halaman, nomor tabel, atau nomor gambar tempat angka tertulis.\n{FORMAT_BATCH}\n"]
     for rid, meta, teks in bagian:
         isi.append(f"\n=== STUDI {rid} | {meta.get('penulis_tahun', '')} ===\nJudul: {meta.get('judul', '')}\n"
-                   f"TEKS STUDI:\n{_bagian_teks(teks)}\n=== AKHIR STUDI {rid} ===")
+                   f"TEKS STUDI:\n{_bagian_teks(teks)}\n{bagian_nilai_p(teks)}\n=== AKHIR STUDI {rid} ===")
     return "\n".join(isi)
 
 
@@ -181,7 +202,7 @@ def dari_json(raw: str, teks: str, meta: dict) -> list[dict]:
     for b in d["baris"]:
         if not isinstance(b, dict):
             continue
-        row = {k: str(b.get(k, "") or "").strip() for k in ISIAN}
+        row = {k: str(b.get(k, "") or "").strip() for k in ISIAN_AI}
         status, catatan = verifikasi(row, teks)
         row.update({"STATUS_VERIFIKASI": status, "CATATAN_TABEL": catatan})
         hasil.append(row)
@@ -209,6 +230,72 @@ def parse_batch(raw: str, bagian: list[tuple[str, dict, str]]) -> tuple[dict[str
 
 
 # ------------------------------------------------------------ penyimpanan & tabel
+def bagian_nilai_p(teks: str) -> str:
+    """Daftar kalimat yang memuat nilai p, ditambahkan di akhir bahan supaya tidak terlewat oleh AI."""
+    k = kalimat_p(teks)
+    if not k:
+        return ""
+    return ("\n## Kalimat yang memuat nilai p\n\nDitandai otomatis dari teks di atas. Pasangkan setiap nilai dengan baris hasilnya. "
+            "Bila tidak berlaku untuk satu baris pun (misalnya uji normalitas), tulis kodenya di `p_tidak_dipakai` beserta alasannya.\n\n"
+            + "\n".join(f"- P{i}: {b}" for i, (_, b) in enumerate(k, 1)) + "\n")
+
+
+_P = re.compile(r"(?:\bp[\s-]*(?:values?|nilai)?|\bnilai[\s-]*p|\bsig(?:nifikansi|nificance|\.)?(?:\s*\(2-tailed\))?)\s*(?:of|was|were|is|sebesar|adalah|yaitu|:)?\s*"
+                r"([<>=\u2264\u2265]\s*[<>=]?\s*0?[.,]\d+|0[.,]\d{2,})", re.I)
+
+
+def kalimat_p(teks: str, maks: int = 40) -> list[tuple[str, str]]:
+    """[(nilai p, kalimatnya)] tanpa pengulangan. Daftar pustaka tidak ikut."""
+    t = re.sub(r"\s+", " ", rob.tanpa_pustaka(teks or ""))
+    hasil, sudah = [], set()
+    for m in _P.finditer(t):
+        nilai = re.sub(r"\s+", "", m.group(1))
+        awal = max(t.rfind(". ", 0, m.start()) + 2, m.start() - 260, 0)
+        akhir = t.find(". ", m.end())
+        potong = t[awal:min(akhir + 1 if akhir > 0 else len(t), m.end() + 160)].strip()
+        kunci = (nilai.replace(",", "."), rob.norm(potong)[:80])
+        if kunci not in sudah:
+            sudah.add(kunci)
+            hasil.append((nilai, potong))
+    return hasil[:maks]
+
+
+def _angka_p(nilai: str) -> str:
+    m = re.search(r"\d*[.,]\d+", nilai or "")
+    return ("0" + m.group(0).lstrip("0").replace(",", ".")).rstrip("0") if m else ""
+
+
+def periksa_isi(baris: list[dict], teks: str, meta: dict, dilewati=None, kosong: str = "") -> list[str]:
+    """Masalah yang membuat jawaban ditolak: tanda jawaban dibuat skrip, dan nilai p di teks yang tidak dipakai."""
+    if not baris:
+        return [] if len(teks) < 3000 or str(kosong or "").strip() else ['"baris" kosong. Bila bahan memang tidak memuat hasil sendiri (misalnya artikel review), jelaskan di "alasan_kosong"']
+    n, masalah = len(baris), []
+
+    def bagian(syarat) -> float: return sum(1 for b in baris if syarat(b)) / n
+    judul = rob.norm(meta.get("judul", ""))[:40]
+    if judul and bagian(lambda b: rob.norm(b.get("INTERVENSI", "")).startswith(judul)) > 0.5:
+        masalah.append("INTERVENSI berisi judul artikel. Tulis bahan yang diberikan, misalnya 'ekstrak etanol daun gambir'")
+    potongan = re.compile(r"^(?:the|a|an|this|these|in|on|of|results?|table|tabel|figure|retention|difference|bacteria concentration|concentration zone|extract type|duration)\b", re.I)
+    if n >= 3 and bagian(lambda b: bool(potongan.match(b.get("PEMBANDING", "")))) > 0.3:
+        masalah.append("PEMBANDING berisi potongan kalimat atau kepala tabel. Tulis kelompok pembandingnya, atau NR")
+    if n >= 5:
+        awal = [" ".join(rob.norm(b.get("HASIL_DESKRIPTIF", "")).split()[:3]) for b in baris]
+        if max(awal.count(x) for x in set(awal) if x or True) / n > 0.7 and awal[0]:
+            masalah.append("HASIL_DESKRIPTIF hampir semua diawali kata yang sama. Tulis ringkasan tiap hasil dengan kalimat sendiri")
+    if any(re.match(r"^ph\b", b.get("PARAMETER", ""), re.I) and re.search(r"%|\bmm\b", b.get("NILAI_SAMPEL", "") + b.get("SATUAN", "")) for b in baris):
+        masalah.append("Ada PARAMETER pH dengan satuan % atau mm. Periksa pasangan parameter dan nilainya")
+    if n > MAKS_BARIS:
+        masalah.append(f"{n} baris terlalu banyak. Pilih luaran utama penelitian ini, paling banyak 40 baris")
+    if n >= 3 and bagian(lambda b: not b.get("KUTIPAN")) > 0.5:
+        masalah.append("KUTIPAN kosong pada sebagian besar baris. Isi dengan kalimat atau baris tabel persis dari bahan")
+    dipakai = {_angka_p(x) for b in baris for x in re.findall(r"\d*[.,]\d+", f"{b.get('P_VALUE', '')} {b.get('HASIL_DESKRIPTIF', '')}")}
+    alasan = {str(x.get("kode", x) if isinstance(x, dict) else x).strip().upper()[:4].rstrip(":") for x in dilewati or []}
+    kurang = [f"P{i} ({v})" for i, (v, _) in enumerate(kalimat_p(teks), 1) if _angka_p(v) not in dipakai and f"P{i}" not in alasan]
+    if kurang:
+        masalah.append(f"Nilai p ini ada di teks tetapi belum dipakai: {', '.join(kurang[:8])}. Isi di P_VALUE baris yang sesuai, atau sebutkan di p_tidak_dipakai dengan alasannya")
+    return masalah
+
+
 def _cadangkan(p: Path, rid: str) -> None:
     """Hasil lama disalin ke DATA_EKSTRAKSI/cadangan sebelum ditulis ulang."""
     lama = p / FOLDER / f"{rid}.json"
@@ -342,7 +429,14 @@ def _jalankan_c(s: "rob.Sesi", p: Path, ada_teks: list, ctx) -> None:
 
             def baca(raw, bagian=bagian):
                 hasil, hilang = parse_batch(raw, bagian)
-                return hasil, [f"{r}: belum ada di jawaban (kunci harus ID studi persis)" for r in hilang], not hilang, []
+                masalah = [f"{r}: belum ada di jawaban (kunci harus ID studi persis)" for r in hilang]
+                objek = rob.ekstrak_json(raw) or {}
+                for rid, meta, teks in bagian:
+                    salah = periksa_isi(hasil[rid], teks, meta, objek.get(rid, {}).get("p_tidak_dipakai"), objek.get(rid, {}).get("alasan_kosong")) if rid in hasil else []
+                    if salah:
+                        hasil.pop(rid)
+                        masalah += [f"{rid}: {m}" for m in salah]
+                return hasil, masalah, not masalah, []
 
             isi = f"{len(bagian)} studi: " + "; ".join(f"{meta.get('penulis_tahun', '')} [{rid}]" for rid, meta, _ in bagian)
             hasil, _ = jalur_ai.putaran_satu(s, nama, prompt, baca, "ekstraksi data", isi, nomor, len(potongan))
@@ -362,7 +456,8 @@ def arahan_paket() -> str:
     return f"""## Format jawaban: ekstraksi data
 
 ```json
-{{"tag": "EKSTRAKSI_...", "baris": [{{{', '.join(f'"{k}": "..."' for k in ISIAN)}}}]}}
+{{"tag": "EKSTRAKSI_...", "baris": [{{{', '.join(f'"{k}": "..."' for k in ISIAN_AI)}}}],
+ "p_tidak_dipakai": [{{"kode": "P3", "alasan": "uji normalitas"}}]}}
 ```
 
 - Satu baris untuk setiap hasil (satu parameter, satu pembanding). Ambil semua hasil yang tertulis eksplisit di bahan.
@@ -370,7 +465,7 @@ def arahan_paket() -> str:
 - Salin angka persis seperti tertulis, termasuk koma, titik, dan tanda < atau >.
 - LOKASI_SUMBER: halaman, nomor tabel, atau nomor gambar tempat angka tertulis.
 - HASIL_DESKRIPTIF: satu kalimat ringkas dalam bahasa Indonesia. Nama istilah boleh tetap dalam bahasa aslinya.
-- Jangan menghitung atau membaca angka dari grafik. Bila bahan tidak memuat hasil sama sekali, isi `"baris": []`."""
+- Jangan menghitung atau membaca angka dari grafik. Bila bahan tidak memuat hasil sama sekali, isi `"baris": []` dan jelaskan di `"alasan_kosong"`."""
 
 
 def tugas_paket(p: Path, ada: list) -> list:
@@ -382,6 +477,9 @@ def tugas_paket(p: Path, ada: list) -> list:
             if not isinstance(obj.get("baris"), list):
                 return None, ['kunci "baris" harus ada dan berupa daftar'], []
             baris = dari_json(json.dumps(obj, ensure_ascii=False), teks, meta)
+            masalah = periksa_isi(baris, teks, meta, obj.get("p_tidak_dipakai"), obj.get("alasan_kosong"))
+            if masalah:
+                return None, masalah, []
             return baris, [], [f"{b['PARAMETER'][:40]}: {b['CATATAN_TABEL']}" for b in baris if "tidak ditemukan" in b["CATATAN_TABEL"]]
 
         hasil.append(jalur_ai.Tugas(
@@ -414,9 +512,12 @@ def jalankan(ctx, p: Path, wb_dir: Path, clip_fn=None) -> None:
             ctx.say(ui.peringatan("Tidak ada studi Y yang punya teks. Isi PDF dulu (menu unduh / manual)."))
             return
         belum = [x for x in ada_teks if not (p / FOLDER / f"{x[0]}.json").exists()]
-        if belum and len(belum) < len(ada_teks):
+        if not belum:
+            if s.pilih(f"Semua {len(ada_teks)} studi sudah diekstrak.", ["Kembali", "Ulangi semua dari awal (hasil lama dicadangkan)"], "1") == 1:
+                return
+        elif len(belum) < len(ada_teks):
             if s.pilih(f"{len(ada_teks) - len(belum)} studi sudah diekstrak, {len(belum)} belum:",
-                       ["Kerjakan yang belum saja (bawaan)", "Ulangi semua (hasil lama dicadangkan)"], "1") == 1:
+                       ["Lanjutkan yang tersisa (bawaan)", "Ulangi semua dari awal (hasil lama dicadangkan)"], "1") == 1:
                 ada_teks = belum
         j = s.pilih("Siapa yang mengekstrak data?", [
             ("B  AI lokal (Ollama)", "Otomatis penuh di komputer ini. Lambat di CPU."),
@@ -441,12 +542,12 @@ def jalankan(ctx, p: Path, wb_dir: Path, clip_fn=None) -> None:
         elif j == 2:
             ekstrak_online(s, p, ada_teks, ctx)
         else:
-            for rid, meta, teks in ada_teks:
-                ctx.say(ui.warnai(f"{meta['penulis_tahun']}  [{rid}]", "bold", "biru"))
+            for ke, (rid, meta, teks) in enumerate(ada_teks, 1):
+                ctx.say(ui.entri(ke, len(ada_teks), meta["judul"], f"{meta['penulis_tahun']} | {rid}"))
                 baris_final = []
                 while True:
                     isi = _tanya_baris(s)
-                    status, catatan = verifikasi(isi, teks)
+                    status, catatan = verifikasi(isi, teks, manual=True)
                     isi.update({"STATUS_VERIFIKASI": status, "CATATAN_TABEL": catatan})
                     if any(isi[k] for k in ISIAN):
                         baris_final.append(isi)

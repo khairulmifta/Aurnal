@@ -13,7 +13,8 @@ from .common import Ctx, WorkbenchError, read_text_any, now_iso
 STOP = set("""a an the of in on for and or to with without by from as at is are be been into between among during using use
 yang dan atau di ke dari untuk pada dengan tanpa oleh dalam terhadap antara sebagai adalah suatu para serta sebuah
 novel strategy review narrative critical literature study studies approach role effect effects potential therapeutic
-controlling modulation modulating mekanisme peran pengaruh tinjauan strategi baru efek terhadap dalam kajian studi hubungan sel jenis berbagai potensi kemampuan tipe""".split())
+controlling modulation modulating mekanisme peran pengaruh tinjauan strategi baru efek terhadap dalam kajian studi hubungan sel jenis berbagai potensi kemampuan tipe
+sistematis sistematik systematic scoping meta-analisis meta-analysis metaanalisis cakupan literatur aktivitas activity perbaikan peningkatan penggunaan pemanfaatan roxb linn var spp""".split())
 CORE_BLOCK_NAMES = ["Konsep_A", "Konsep_B", "Konsep_C", "Konsep_D"]
 
 
@@ -77,8 +78,8 @@ def auto_blocks(title: str, syn: dict) -> dict:
 
 
 def build_queries_all(blocks: dict, extra_domain: str = "") -> list[str]:
-    """Semua kombinasi yang mungkin, berurutan prioritas: semua blok; inti x tiap blok (menjamin setiap blok dicari);
-    semua pasangan; inti x pasangan lain. Blok inti = blok pertama (biasanya konsep utama dari judul)."""
+    """Semua kombinasi, berurutan prioritas: semua blok; inti x tiap blok (menjamin setiap blok dicari); inti x pasangan lain.
+    Blok inti = blok pertama dan ada di setiap query, supaya hasilnya tidak dipenuhi artikel di luar topik."""
     names = list(blocks)
     groups = {n: _or_group(blocks[n]) for n in names}
     qs: list[str] = []
@@ -87,8 +88,6 @@ def build_queries_all(blocks: dict, extra_domain: str = "") -> list[str]:
         core = names[0]
         for b in names[1:]:
             qs.append(f"{groups[core]} AND {groups[b]}")
-        for a, b in itertools.combinations(names, 2):
-            qs.append(f"{groups[a]} AND {groups[b]}")
         for a, b in itertools.combinations(names[1:], 2):
             qs.append(f"{groups[core]} AND {groups[a]} AND {groups[b]}")
     elif names:
@@ -106,7 +105,8 @@ def build_queries(blocks: dict, extra_domain: str = "", max_queries: int = 80) -
     return build_queries_all(blocks, extra_domain)[:max_queries]
 
 
-def generate(ctx: Ctx, project: Path, title: Optional[str] = None, domain: str = "", force: bool = False) -> dict:
+def generate(ctx: Ctx, project: Path, title: Optional[str] = None, domain: str = "", force: bool = False, pilih_inti=None) -> dict:
+    """pilih_inti(nama blok -> istilah) mengembalikan nama blok inti. Tanpa itu, blok pertama yang dipakai."""
     project = Path(project)
     lit = project / "02_LITERATURE_MAP"
     title = (title or extract_title(project) or "").strip()
@@ -125,6 +125,9 @@ def generate(ctx: Ctx, project: Path, title: Optional[str] = None, domain: str =
     syn = {**syn, **found}
     missing = [t for t in dict.fromkeys(x.lower() for x in unknown) if t not in found]
     blocks = auto_blocks(title, syn)
+    inti = pilih_inti(blocks) if pilih_inti and len(blocks) > 1 else ""
+    if inti in blocks:
+        blocks = {inti: blocks[inti], **blocks}
     data = {"_petunjuk": "Blok dibuat ulang setiap kali 'keywords' dijalankan. Versi lama otomatis dipindah ke ARCHIVE/riwayat_<waktu>/ (tidak dihapus). Untuk memakai blok hasil sunting, salin dari ARCHIVE kembali ke sini.",
             "judul": title, "dibuat": now_iso(), "blocks": blocks}
     ctx.archive_move(blocks_path, "riwayat_keywords")
@@ -146,7 +149,7 @@ def generate(ctx: Ctx, project: Path, title: Optional[str] = None, domain: str =
     L += ["", "## Kombinasi query otomatis"]
     if len(all_queries) > len(queries):
         L.append(f"Catatan: {len(all_queries)} kombinasi dibuat, {len(all_queries) - len(queries)} tidak ditampilkan (batas 80).")
-    L.append(f"Jumlah blok: {len(blocks)}; setiap blok ikut di minimal satu query (inti x blok).")
+    L.append(f"Jumlah blok: {len(blocks)}; setiap blok ikut di minimal satu query (inti x blok). Blok inti yang selalu ada: {next(iter(blocks), '-')}.")
     for i, q in enumerate(queries, start=1):
         L.append(f"{i}. `{q}`")
     L += ["", "## Catatan dialek per layanan",

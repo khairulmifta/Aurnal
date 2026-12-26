@@ -65,10 +65,11 @@ def _tampilkan(s: "rob.Sesi", r: dict, tahap: tuple) -> None:
             s.cetak(f"  {ui.titik('berjalan' if sisa else 'selesai')} {nama:<20}{ui.redup(ket)}")
     if r["tanpa_teks"]:
         s.cetak("")
-        s.cetak(ui.peringatan(f"{len(r['tanpa_teks'])} studi yang lolos screening belum punya PDF, jadi tidak ikut:"))
-        for rid, judul in r["tanpa_teks"]:
+        s.cetak(ui.peringatan(f"{len(r['tanpa_teks'])} studi yang lolos screening belum punya teks PDF, jadi tidak ikut:"))
+        for rid, judul in r["tanpa_teks"][:5]:
             s.cetak(ui.redup(f"       {rid}  {judul[:78]}"))
-        s.cetak(ui.redup("       Ambil lewat menu Unduh PDF atau Browser manual, lalu jalankan otomasi lagi."))
+        if len(r["tanpa_teks"]) > 5:
+            s.cetak(ui.redup(f"       dan {len(r['tanpa_teks']) - 5} lainnya. Daftar lengkap ada di menu Unduh manual."))
 
 
 def _coba(s: "rob.Sesi", p: Path, nama: str, buat) -> Path | None:
@@ -84,19 +85,7 @@ def _coba(s: "rob.Sesi", p: Path, nama: str, buat) -> Path | None:
 
 # ------------------------------------------------------------ pertanyaan di awal
 def _tanya_desain(s: "rob.Sesi", p: Path, r: dict) -> None:
-    if r["desain"]:
-        s.cetak(ui.bagian("Alat risiko bias"))
-        s.cetak(f"  {len(r['desain'])} studi memakai alat yang tidak cocok dengan desainnya:")
-        for u in r["desain"]:
-            s.cetak(f"   {u['rid']}  {u['alat_lama'] or '-'} diganti {ui.warnai(u['alat_baru'], 'bold')}")
-            s.cetak(ui.redup(f"             {u['judul'][:80]}"))
-            s.cetak(ui.redup(f"             Alasan: {u['alasan']}"))
-        if s.pilih("Perbaiki alat untuk semua studi di atas?", [
-                ("Ya, ganti alat lalu nilai ulang (bawaan)", "Penilaian lama dicadangkan."),
-                ("Tidak, pertahankan alat sekarang", "Tidak akan ditanyakan lagi.")], "1") == 1:
-            rob.terapkan_desain(p, r["desain"])
-        else:
-            rob.kunci_desain(p, [u["rid"] for u in r["desain"]])
+    rob.tawarkan_ganti_alat(s, r["desain"])
     if r["rob_baru"]:
         rob.selesaikan_desain(s, r["rob_baru"])
 

@@ -2,12 +2,12 @@
 
 ## 1. Buat ZIP di komputer ini
 
-Klik dua kali **`BUAT_ZIP.bat`** di folder Aurnal, atau pilih menu 26 (Buat ZIP). Hasilnya ada di folder `RILIS`.
+Klik dua kali **`BUAT_ZIP.bat`** di folder Aurnal, atau pilih menu Buat ZIP. Hasilnya ada di folder `RILIS`.
 
 | ZIP | Untuk | Isi |
 |---|---|---|
-| `Aurnal-1.0.0-lengkap.zip` | Laptop lain | Program, alat baca PDF, dan OCR Inggris dan Indonesia |
-| `Aurnal-1.0.0-ringan.zip` | GitHub, atau dikirim lewat chat | Program saja |
+| `Aurnal-1.1.0-lengkap.zip` | Laptop lain | Program, alat baca PDF, dan OCR Inggris dan Indonesia |
+| `Aurnal-1.1.0-ringan.zip` | GitHub, atau dikirim lewat chat | Program saja |
 
 Proyek, PDF, naskah, kunci API, email, dan log tidak pernah ikut. Bila program menemukan data pribadi di berkas sistem, ZIP tidak dibuat dan nama berkasnya disebutkan.
 
@@ -24,13 +24,13 @@ Bila Python belum ada, pemasang menawarkan `winget`. Tanpa winget, layar menampi
 
 ## 3. Bawa sebuah proyek (bila perlu)
 
-Tutup Aurnal di kedua laptop, lalu salin foldernya, misalnya `Jurnal Narrative Review - topik`, dari `Aurnal Proyek` di laptop lama ke `Aurnal Proyek` di laptop baru. Proyek itu langsung muncul di daftar.
+Tutup Aurnal di kedua laptop, lalu salin foldernya, misalnya `Jurnal Review - topik`, dari `Aurnal Proyek` di laptop lama ke `Aurnal Proyek` di laptop baru. Proyek itu langsung muncul di daftar.
 
 Jangan mengerjakan proyek yang sama di dua laptop bersamaan. Tidak ada penggabungan otomatis.
 
 ## 4. Kunci dan email
 
-Kunci Semantic Scholar dan email kontak tersimpan di Windows masing-masing laptop. Isi lagi lewat menu 4 (Kunci dan email) bila diperlukan.
+Kunci Semantic Scholar dan email kontak tersimpan di Windows masing-masing laptop. Isi lagi lewat menu Kunci dan email bila diperlukan.
 
 ## 5. Memperbarui Aurnal
 

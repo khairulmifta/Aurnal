@@ -19,6 +19,7 @@ import time
 from pathlib import Path
 from typing import Optional
 
+from . import berkas, ui
 from .common import Ctx, WorkbenchError, find_exe, md_table, now_iso, py_module_available, safe_filename, sha256_file
 
 CAPTION_RE = re.compile(r"^\s*((?:Table|Tabel|Fig(?:ure)?\.?|Gambar)\s*\d+[A-Za-z]?\s*[.:|]?)\s*(.{0,160})", re.I)
@@ -285,9 +286,10 @@ def pdf_pages(ctx: Ctx, pdf: Path) -> int:
     return 0
 
 
-def extract_pdf(ctx: Ctx, pdf: Path, out_root: Path, paths: str = "auto", ocr: str = "auto") -> dict:
+def extract_pdf(ctx: Ctx, pdf: Path, out_root: Path, paths: str = "auto", ocr: str = "auto", nama: str = "") -> dict:
+    """nama = ID studi bila diketahui, supaya folder dan berkas teksnya pendek dan satu studi hanya punya satu teks."""
     pdf = Path(pdf)
-    stem = safe_filename(pdf.stem, 70)
+    stem = nama or safe_filename(pdf.stem, 70)
     base = Path(out_root) / stem
     if ctx.dry_run:
         ctx.say(f"[DRY-RUN] akan mengekstrak {pdf.name} -> {base} (jalur {paths})")
@@ -388,19 +390,41 @@ def comparison_md(result: dict, results: list[dict]) -> str:
     return "\n".join(L) + "\n"
 
 
-def extract_project(ctx: Ctx, project: Path, paths: str = "auto", ocr: str = "auto", only: Optional[list[str]] = None) -> list[dict]:
+def daftar_pdf(project: Path) -> list[tuple[str, Path]]:
+    """[(ID studi atau '', PDF)]. Satu PDF per studi; salinan ganda, arsip, dan folder titipan dilewati."""
+    src, ada = Path(project) / "03_SOURCES", berkas.indeks_pdf(project)
+    milik = {f.resolve() for f in ada.values()}
+    lain = [f for f in sorted(src.rglob("*.pdf")) if f.resolve() not in milik and not berkas.ID.search(f.name)
+            and not {berkas.ARSIP_PDF.name, berkas.KOTAK.name} & set(f.parts)]
+    isi = {sha256_file(f) for f in ada.values()} if lain else set()
+    return [*sorted(ada.items()), *(("", f) for f in lain if sha256_file(f) not in isi)]
+
+
+def extract_project(ctx: Ctx, project: Path, paths: str = "auto", ocr: str = "auto", only: Optional[list[str]] = None, ulang: bool = False) -> list[dict]:
+    """Baca teks semua PDF. PDF yang teksnya sudah ada dan tidak berubah dilewati, kecuali ulang=True."""
     project = Path(project)
-    src = project / "03_SOURCES"
-    pdfs = sorted(p for p in src.rglob("*.pdf") if p.is_file())
-    if only:
-        pdfs = [p for p in pdfs if any(o in p.name for o in only)]
+    pdfs = [(rid, f) for rid, f in daftar_pdf(project) if not only or any(o in f.name or o == rid for o in only)]
     out_root = project / "04_EXTRACTION"
-    results = []
+    results: list[dict] = []
     if not pdfs:
         ctx.say("Tidak ada PDF di 03_SOURCES.")
-    for p in pdfs:
-        ctx.say(f"Ekstraksi: {p.name}")
-        results.append(extract_pdf(ctx, p, out_root, paths, ocr))
+    kerja = []
+    for rid, f in pdfs:
+        teks = berkas.cari_teks_file(project, rid) if rid else out_root / "TEXT_FOR_SIMILARITY" / f"{safe_filename(f.stem, 70)}.txt"
+        if ulang or not teks or not teks.exists() or teks.stat().st_mtime < f.stat().st_mtime:
+            kerja.append((rid, f))
+    if pdfs and len(kerja) < len(pdfs):
+        ctx.say(ui.info(f"{len(pdfs) - len(kerja)} PDF sudah dibaca dan dilewati."))
+    try:
+        for i, (rid, f) in enumerate(kerja, 1):
+            ctx.say(f"  [{i}/{len(kerja)}] {f.name}")
+            try:
+                results.append(extract_pdf(ctx, f, out_root, paths, ocr, rid))
+            except Exception as e:  # noqa: BLE001 - satu PDF rusak tidak boleh menghentikan yang lain
+                ctx.say(ui.peringatan(f"Tidak bisa dibaca: {type(e).__name__}: {e}"))
+                ctx.log("extract_gagal", pdf=f.name, galat=str(e))
+    except KeyboardInterrupt:
+        ctx.say("\n" + ui.info("Dihentikan. Yang sudah dibaca tetap tersimpan. Pilih menu ini lagi untuk melanjutkan."))
     if results and not ctx.dry_run:
         L = ["# Laporan ekstraksi PDF", "", f"Dibuat: {now_iso()}", f"PDF diproses: {len(results)}", ""]
         rows = []

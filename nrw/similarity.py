@@ -4,6 +4,7 @@ Tingkat 1: frasa identik 8-12 kata; Tingkat 2: overlap n-gram kata; Tingkat 3: T
 Daftar pustaka dikeluarkan. Pembanding: teks hasil ekstraksi sumber + versi naskah lama (opsional)."""
 from __future__ import annotations
 
+import hashlib
 import re
 import unicodedata
 from collections import Counter
@@ -106,7 +107,39 @@ def tfidf_cosine(texts: list[str]) -> Optional[list[list[float]]]:
     return cosine_similarity(X).tolist()
 
 
-def check(ctx: Ctx, manuscript: Path, sources: list[Path], out_dir: Optional[Path] = None, label: str = "") -> dict:
+BATAS = (0.05, 0.15)                              # di bawah 5% hijau, 5 sampai 15% kuning, di atasnya merah
+
+
+def saring_ganda(sources: list[Path]) -> tuple[list[Path], int]:
+    """Satu teks per studi: berkas dengan ID studi yang sama atau isi yang sama hanya dipakai sekali."""
+    hasil, lihat = [], set()
+    for f in sorted(map(Path, sources), key=lambda f: (not re.search(r"R[0-9A-F]{8}", f.name), len(f.name))):         # '<ID>.txt' didahulukan dari nama panjang versi lama
+        m = re.search(r"R[0-9A-F]{8}", f.name)
+        try:
+            isi = hashlib.sha256(" ".join(load_text(f).split()).encode("utf-8", "ignore")).hexdigest()
+        except (WorkbenchError, OSError):
+            isi = f.name
+        if (m and m.group(0) in lihat) or isi in lihat:
+            continue
+        lihat |= {isi, m.group(0)} if m else {isi}
+        hasil.append(f)
+    return hasil, len(sources) - len(hasil)
+
+
+def kesimpulan(s: dict) -> tuple[str, str]:
+    """(hijau | kuning | merah, kalimat untuk pengguna)."""
+    c, teratas = s["total_cover"], max((r["phrase_cover"] for r in s["results"]), default=0)
+    if not c:
+        return "hijau", "Tidak ada frasa yang sama dengan sumber mana pun yang dibandingkan."
+    if c < BATAS[0]:
+        return "hijau", "Rendah. Tidak ada tindakan khusus; cukup lihat frasa terpanjangnya."
+    if c < BATAS[1] and teratas < BATAS[1] / 2:
+        return "kuning", "Sedang. Baca frasa yang sama di laporan, lalu tulis ulang yang bukan istilah atau nama metode baku."
+    return "merah", "Tinggi. Tulis ulang bagian yang sama dengan sumbernya sebelum diajukan."
+
+
+def check(ctx: Ctx, manuscript: Path, sources: list[Path], out_dir: Optional[Path] = None, label: str = "", judul: Optional[dict] = None) -> dict:
+    """judul = {ID studi: judul}, supaya laporan menampilkan judul artikel, bukan nama berkas."""
     manuscript = Path(manuscript)
     cfg = ctx.config
     n_phrase = max(8, min(12, int(cfg.get("similarity_phrase_words", 10))))
@@ -114,7 +147,8 @@ def check(ctx: Ctx, manuscript: Path, sources: list[Path], out_dir: Optional[Pat
     raw = load_text(manuscript)
     body, had_refs = strip_references(raw)
     ta = tokenize(body)
-    results, texts = [], [" ".join(ta)]
+    results, texts, semua = [], [" ".join(ta)], set()
+    sources, ganda = saring_ganda(sources)
     warn = []
     if not ta:
         raise WorkbenchError("Naskah kosong setelah pembersihan.")
@@ -132,7 +166,9 @@ def check(ctx: Ctx, manuscript: Path, sources: list[Path], out_dir: Optional[Pat
         covered = set()
         for p in ph:
             covered.update(range(p["a_pos"], p["a_pos"] + p["words"]))
-        results.append({"source": s.name, "words_source": len(tb), "phrases": ph, "phrase_cover": round(len(covered) / len(ta), 4),
+        semua |= covered
+        m = re.search(r"R[0-9A-F]{8}", s.name)
+        results.append({"source": (judul or {}).get(m.group(0) if m else "", "") or s.name, "berkas": s.name, "words_source": len(tb), "phrases": ph, "phrase_cover": round(len(covered) / len(ta), 4),
                         "ngram": ngram_overlap(ta, tb, n_gram), "tfidf": None})
         texts.append(" ".join(tb))
     sims = tfidf_cosine(texts) if len(texts) > 1 else None
@@ -141,7 +177,8 @@ def check(ctx: Ctx, manuscript: Path, sources: list[Path], out_dir: Optional[Pat
             r["tfidf"] = round(sims[0][i], 4)
     results.sort(key=lambda r: (-r["phrase_cover"], -r["ngram"]["overlap_of_A"]))
     summary = {"manuscript": manuscript.name, "words": len(ta), "references_removed": had_refs, "n_phrase": n_phrase, "n_gram": n_gram,
-               "tfidf_available": sims is not None, "results": results, "warnings": warn, "time": now_iso()}
+               "total_cover": round(len(semua) / len(ta), 4), "ganda": ganda, "tfidf_available": sims is not None, "results": results, "warnings": warn, "time": now_iso()}
+    summary["warna"], summary["kesimpulan"] = kesimpulan(summary)
     md = report_md(summary)
     out_dir = Path(out_dir) if out_dir else (ctx.project / "09_SIMILARITY" if ctx.project else ctx.wb_dir / "logs")
     ctx.write_text(out_dir / f"SIMILARITY_REPORT{('_' + label) if label else ''}.md", md)
@@ -154,6 +191,8 @@ def check(ctx: Ctx, manuscript: Path, sources: list[Path], out_dir: Optional[Pat
 def report_md(s: dict) -> str:
     L = ["# Laporan kemiripan lokal", "", DISCLAIMER, "", f"Naskah: `{s['manuscript']}` ({s['words']} kata dianalisis); daftar pustaka dikeluarkan: {'ya' if s['references_removed'] else 'tidak terdeteksi (periksa manual)'}.",
          f"Parameter: frasa identik ≥ {s['n_phrase']} kata; n-gram = {s['n_gram']}; TF-IDF: {'aktif' if s['tfidf_available'] else 'tidak tersedia (scikit-learn belum terpasang)'}.", ""]
+    if "kesimpulan" in s:
+        L += [f"**Kemiripan total: {s['total_cover'] * 100:.1f}%** dari {len(s['results'])} sumber. {s['kesimpulan']}", ""]
     if s["warnings"]:
         L += ["## Peringatan"] + [f"- {w}" for w in s["warnings"]] + [""]
     L.append("## Ringkasan per sumber")

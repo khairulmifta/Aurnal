@@ -1,10 +1,10 @@
 # Dokumentasi Aurnal
 
-Versi 1.0.0, 26 Desember 2026. Pembaca: siapa pun yang memakai atau melanjutkan sistem ini, manusia maupun AI, tanpa riwayat percakapan sebelumnya.
+Versi 1.1.0, 26 Desember 2026. Pembaca: siapa pun yang memakai atau melanjutkan sistem ini, manusia maupun AI, tanpa riwayat percakapan sebelumnya.
 
 ## Dalam satu paragraf
 
-Aurnal adalah program Python berbasis CMD di Windows yang membantu satu orang menulis narrative review, dari kata kunci sampai arsip. Pencarian, screening, unduhan, dan pemeriksaan berjalan di komputer sendiri. Penilaian risiko bias, ekstraksi, tema, dan draf bawaannya memakai AI online dengan salah satu dari tiga cara yang dipilih pengguna. Program menyiapkan tugas, membaca jawabannya, memeriksanya, lalu menyimpannya. Program tidak pernah mengunggah apa pun ke layanan AI.
+Aurnal adalah program Python berbasis CMD di Windows yang membantu satu orang mengerjakan tinjauan literatur (sistematis, cakupan, atau naratif), dari kata kunci sampai arsip. Pencarian, unduhan, pencatatan PRISMA, dan pemeriksaan berjalan di komputer sendiri. Screening, penilaian risiko bias, ekstraksi, tema, dan draf bawaannya memakai AI online dengan salah satu dari tiga cara yang dipilih pengguna. Program menyiapkan tugas, membaca jawabannya, memeriksanya, lalu menyimpannya. Program tidak pernah mengunggah apa pun ke layanan AI.
 
 ## Urutan baca
 
@@ -37,5 +37,5 @@ Status sebuah proyek ditulis di folder proyeknya, bagian `08_HANDOVER`, bukan di
 ## Mulai cepat
 
 1. Klik dua kali ikon Aurnal di Desktop, atau `Aurnal.bat`.
-2. Halaman utama menampilkan tahapan proyek dan langkah berikutnya. Tekan Enter untuk menjalankannya, atau pilih menu **10 (Otomasi)**.
+2. Halaman utama menampilkan tahapan proyek dan langkah berikutnya. Tekan Enter untuk menjalankannya, atau pilih nomor menunya.
 3. Jawab beberapa pertanyaan di awal, termasuk cara kerja AI. Setelah itu ikuti "Yang Anda lakukan" di layar.

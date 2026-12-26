@@ -68,3 +68,22 @@ Otomasi dijalankan dari awal sampai naskah dengan AI online sungguhan pada sembi
 - Template Word dibuat ulang tanpa teks naskah. Pemeriksa format memakai berkas patokan, bukan dokumen contoh.
 - Pengaturan pribadi dipisah dari pengaturan bawaan.
 - PDF hasil unduhan tetap ditemukan setelah folder proyek dipindah.
+
+## 26 Desember malam: Aurnal 1.1.0
+
+Perbaikan setelah versi 1.0.0 dipakai penuh pada satu proyek dengan 14.340 hasil pencarian. Aurnal sekarang untuk review secara umum, bukan hanya narrative review. Versi 1.0.0 disimpan di `ARSIP\1.0.0`.
+
+| Masalah | Perbaikan |
+|---|---|
+| Istilah antarkelompok digabung ATAU, sehingga artikel di luar topik lolos | Kelompok wajib digabung DAN, dengan pratinjau jumlah sebelum disimpan |
+| Keputusan dari kriteria lama tetap dipakai setelah kriteria diganti | Setiap keputusan membawa penanda kriteria; penilaian ulang ditawarkan |
+| AI online hanya untuk entri R | AI online bisa menilai semua kandidat |
+| Bahasa dipercaya dari metadata | Bahasa dibaca dari judul dan abstrak |
+| Tidak ada diagram PRISMA | PRISMA 2020 dibuat otomatis dari log, DOCX dan gambar, dua bahasa |
+| Unduhan berhenti di 50, mengulang yang sudah ada, dan menimpa status PDF manual | Tanpa batas, melanjutkan sisanya, status selalu dihitung dari isi folder |
+| PDF manual dipasangkan dari nama berkas; tiga PDF masuk ke studi yang salah | Dikenali dari DOI dan judul di halaman pertama; ada pemeriksa pasangan |
+| Alamat berkas melebihi 260 karakter dan ditolak Windows | Nama dan folder dipendekkan |
+| Docking dinilai dengan PROBAST, uji spektrofotometri dengan QUADAS-2 | Deteksi desain diperluas; alat yang tidak cocok ditawarkan untuk diganti |
+| Jawaban risiko bias dan ekstraksi dibuat AI dengan skrip, lalu diterima | Jawaban seragam, kembar, tanpa kutipan, atau yang melewatkan nilai p ditolak |
+| Template tabel yang kosong dipakai saat validasi | Tabel kosong dilewati, hasil ekstraksi otomatis dipakai |
+| Sumber yang sama dihitung berulang di cek kemiripan | Satu studi satu sumber, jumlah total, dan kesimpulan berwarna |

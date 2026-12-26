@@ -84,6 +84,16 @@ _SECT_NASKAH = ('<w:sectPr><w:pgSz w:w="11906" w:h="16838"/>'
                 '<w:pgMar w:top="1786" w:right="1417" w:bottom="1417" w:left="1843" w:header="709" w:footer="709" w:gutter="0"/></w:sectPr>')
 
 
+def ganti(tmp: Path, out: Path) -> Path:
+    """Pasang berkas baru. Bila tujuannya sedang dibuka di Word, simpan dengan nama lain supaya hasilnya tetap ada."""
+    try:
+        tmp.replace(out)
+    except PermissionError:
+        out = out.with_name(f"{out.stem}_{time.strftime('%H%M%S')}{out.suffix}")
+        tmp.replace(out)
+    return out
+
+
 def _bungkus(out: Path, isi: str, naskah: bool = False) -> Path:
     sect = _SECT_NASKAH if naskah else ('<w:sectPr><w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/>'
             '<w:pgMar w:top="567" w:right="567" w:bottom="567" w:left="567" w:header="284" w:footer="284" w:gutter="0"/></w:sectPr>')
@@ -96,13 +106,7 @@ def _bungkus(out: Path, isi: str, naskah: bool = False) -> Path:
         z.writestr("[Content_Types].xml", _CT)
         z.writestr("_rels/.rels", _RELS)
         z.writestr("word/document.xml", doc)
-    try:
-        tmp.replace(out)
-    except PermissionError:
-        # File tujuan sedang dibuka (mis. Word mengunci). Jangan timpa diam-diam: simpan dengan nama baru.
-        out = out.with_name(f"{out.stem}_{time.strftime('%H%M%S')}{out.suffix}")
-        tmp.replace(out)
-    return out
+    return ganti(tmp, out)
 
 
 def tulis_docx_banyak(out: Path, bagian: list[dict]) -> Path:

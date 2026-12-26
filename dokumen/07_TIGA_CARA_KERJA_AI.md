@@ -9,6 +9,8 @@ Hasil, pemeriksaan, dan penyimpanannya sama. Yang berbeda hanya cara mengirim tu
 | Perbaikan jawaban salah | Anda | Anda menempel permintaan perbaikan | AI membaca umpan balik sendiri |
 | Cocok untuk | AI apa pun | ChatGPT, Claude, Gemini di browser | Claude desktop, Claude Code, Codex, Cursor |
 
+Ketiga cara dipakai di screening, penentuan desain, risiko bias, ekstraksi, tema, dan draf. AI diminta membaca setiap entri, bukan membuat skrip yang mengisi jawabannya; jawaban yang seragam ditolak.
+
 ## Satu per satu
 
 1. Prompt sudah disalin. Tempel ke AI, lalu kirim.

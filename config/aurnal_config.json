@@ -27,10 +27,10 @@
   "screen_abstrak_maks_karakter": 500,
   "screen_tahun_awal": null,
   "screen_tahun_akhir": null,
-  "kalibrasi_n_ai": 40,
-  "kalibrasi_n_aturan_t": 10,
-  "kalibrasi_min_kesepakatan": 0.85,
-  "kalibrasi_maks_terlewat": 2,
+  "kalibrasi_n_ai": 25,
+  "kalibrasi_n_aturan_t": 5,
+  "kalibrasi_min_kesepakatan": 0.8,
+  "kalibrasi_maks_terlewat": 1,
   "sumber_nonaktif": [
     "Zenodo"
   ],
@@ -39,9 +39,9 @@
   "_catatan_cache": "Respons 200 disimpan di 10_QA/cache_pencarian selama 7 hari. Isi 0 untuk mematikan.",
   "_catatan_semantic_scholar": "Tanpa SEMANTIC_SCHOLAR_API_KEY: satu permintaan per query (tanpa mundur 6-24 detik). Kunci diset lewat variabel lingkungan, bukan di sini.",
   "_catatan_paralel_ai": "uji (aksi uji) mencoba 1-4 pekerja dengan thread = cpu_thread_total / pekerja, lalu menampilkan kombinasi tercepat.",
-  "tanpa_abstrak_default": "tolak_t",
+  "tanpa_abstrak_default": "kirim_manual",
   "cpu_thread_total": 6,
-  "_catatan_tanpa_abstrak": "tanpa_abstrak_default: tolak_t = entri tanpa abstrak langsung T; kirim_manual = dikirim ke tinjauan manual R. Program menanyakan pilihan ini saat aksi aturan.",
+  "_catatan_tanpa_abstrak": "tanpa_abstrak_default hanya dipakai bila kriteria proyek belum mengaturnya: kirim_manual = ditinjau (R), judul = dinilai dari judulnya, tolak_t = ditolak.",
   "benchmark_num_predict": 512,
   "_catatan_benchmark": "benchmark_num_predict sama untuk semua model (512, agar model reasoning seperti deepseek-r1 tidak terpotong). Abstrak benchmark TIDAK dipotong."
 }

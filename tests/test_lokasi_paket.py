@@ -116,7 +116,8 @@ def test_pdf_tetap_ditemukan_setelah_proyek_dipindah(tmp_path):
     pdf.write_bytes(b"%PDF")
     (p / "03_SOURCES" / "OA_DOWNLOAD_LOG.csv").write_text(
         "record_id,result,path\nR1,downloaded,D:\\Lama\\proyek\\03_SOURCES\\DOWNLOADED_OA\\Wen_2024_R1.pdf\nR2,downloaded,D:\\Lama\\x.pdf\n", encoding="utf-8")
-    assert rob._pdf_unduhan(p, ["R1", "R2"]) == [("R1", pdf)]
+    from nrw import berkas
+    assert berkas.indeks_pdf(p) == {"R1": pdf}
 
 
 # ---------------------------------------------------------------- ZIP
@@ -250,4 +251,5 @@ def test_ikon_diperiksa_setelah_dibuat(sistem, monkeypatch, ada, kode):
 
 def test_menu_utama_memuat_semua_perintah():
     assert set(aurnal.MENU) == set(aurnal.NOMOR_DARI_CMD) and set(aurnal.MENU) - {"ganti-proyek"} <= set(aurnal.COMMANDS)
-    assert aurnal.NOMOR_DARI_CMD["otomasi"] == "10" and aurnal.NOMOR_DARI_CMD["cara-ai"] == "23"
+    analisis = next(c for j, _, c in aurnal.GRUP_MENU if j == "ANALISIS")
+    assert analisis[:2] == ["rob", "extract-data"] and analisis[-1] == "otomasi"

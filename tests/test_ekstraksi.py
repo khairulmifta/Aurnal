@@ -9,6 +9,9 @@ WB = Path(__file__).resolve().parent.parent
 TEKS1 = ("Results. Group A showed 46,7 % improvement versus 59,0 % in controls (p <0,01), Table 2. Sample size was 30 cells.")
 TEKS2 = ("Results. Treated cells reached 88,8 % viability at day 7, Figure 3.")
 
+KUT1 = "Group A showed 46,7 % improvement versus 59,0 % in controls (p <0,01)"
+KUT2 = "Treated cells reached 88,8 % viability at day 7"
+
 LENGKAP = {"MODEL_STUDI": "in vitro", "SAMPEL_N": "sel (30)", "INTERVENSI": "A", "DOSIS_DURASI": "7 hari", "PEMBANDING": "kontrol", "HASIL_DESKRIPTIF": "naik"}
 
 class CtxUji:
@@ -47,14 +50,16 @@ def test_cek_angka_dan_status_kanonik():
     assert not E.ada_di_teks("99,9", TEKS1)
     status, catatan = E.verifikasi({"NILAI_SAMPEL": "99,9", "LOKASI_SUMBER": "hal. 2"}, TEKS1)
     assert status == E.ST_CEK and "99,9" in catatan
-    status, _ = E.verifikasi({"NILAI_SAMPEL": "46,7", "NILAI_PEMBANDING": "59,0", "LOKASI_SUMBER": "Table 2"}, TEKS1)
+    status, _ = E.verifikasi({"NILAI_SAMPEL": "46,7", "NILAI_PEMBANDING": "59,0", "LOKASI_SUMBER": "Table 2", "KUTIPAN": KUT1}, TEKS1)
     assert status == "verified"
+    status, catatan = E.verifikasi({"NILAI_SAMPEL": "46,7", "LOKASI_SUMBER": "Table 2", "KUTIPAN": "Sample size was 30 cells"}, TEKS1)
+    assert status == E.ST_CEK and "tidak ada di kutipannya" in catatan      # angka benar, tetapi dipasangkan dengan kalimat lain
 
 def test_b_ollama_dan_header_tabel():
     with tempfile.TemporaryDirectory() as t:
         p = siapkan(Path(t))
         balasan = json.dumps({"baris": [
-            {**LENGKAP, "PARAMETER": "Peningkatan", "SATUAN": "%", "NILAI_SAMPEL": "46,7", "NILAI_PEMBANDING": "59,0", "P_VALUE": "<0,01", "LOKASI_SUMBER": "Results, Table 2"},
+            {**LENGKAP, "PARAMETER": "Peningkatan", "SATUAN": "%", "NILAI_SAMPEL": "46,7", "NILAI_PEMBANDING": "59,0", "P_VALUE": "<0,01", "LOKASI_SUMBER": "Results, Table 2", "KUTIPAN": KUT1},
             {"PARAMETER": "Karakteristik", "NILAI_SAMPEL": "77,7", "LOKASI_SUMBER": "Results"}]})
         E.rob.daftar_model = lambda: ["qwen2.5:3b"]
         E.rob.panggil_ollama = lambda m, pr, sy: balasan
@@ -80,8 +85,8 @@ def test_c_batch_file_tanpa_clipboard():
         out = p / "AI_OUTBOX"
         out.mkdir(parents=True, exist_ok=True)
         jawaban = json.dumps({
-            "R0000001": {"baris": [{**LENGKAP, "PARAMETER": "Peningkatan", "NILAI_SAMPEL": "46,7", "LOKASI_SUMBER": "Table 2"}]},
-            "R0000002": {"baris": [{**LENGKAP, "SAMPEL_N": "sel (NR)", "PARAMETER": "Viabilitas", "NILAI_SAMPEL": "88,8", "LOKASI_SUMBER": "Figure 3"}]}}, ensure_ascii=False)
+            "R0000001": {"baris": [{**LENGKAP, "PARAMETER": "Peningkatan", "NILAI_SAMPEL": "46,7", "P_VALUE": "<0,01", "LOKASI_SUMBER": "Table 2", "KUTIPAN": KUT1}]},
+            "R0000002": {"baris": [{**LENGKAP, "SAMPEL_N": "sel (NR)", "PARAMETER": "Viabilitas", "NILAI_SAMPEL": "88,8", "LOKASI_SUMBER": "Figure 3", "KUTIPAN": KUT2}]}}, ensure_ascii=False)
         asli = rob.buka_berkas_kerja
         rob.buka_berkas_kerja = _isi_saat_dibuka("```json\n" + jawaban + "\n```")
         try:
@@ -93,6 +98,17 @@ def test_c_batch_file_tanpa_clipboard():
         assert {r["STUDY_ID"] for r in rows} == {"S001", "S002"}
         assert (out / "PROMPT_EKSTRAKSI_BATCH_01.md").exists()
         assert "```json" in (out / "PROMPT_EKSTRAKSI_BATCH_01.md").read_text(encoding="utf-8")
+
+def test_jawaban_hasil_skrip_dan_nilai_p_terlewat_ditolak():
+    baris = {**LENGKAP, "PARAMETER": "x", "NILAI_SAMPEL": "46,7", "KUTIPAN": KUT1}
+    masalah = E.periksa_isi([baris], TEKS1, {"judul": "Exosome effect"})
+    assert any("Nilai p" in m for m in masalah)
+    assert not E.periksa_isi([{**baris, "P_VALUE": "<0,01"}], TEKS1, {"judul": "Exosome effect"})
+    assert not E.periksa_isi([baris], TEKS1, {"judul": "Exosome effect"}, dilewati=[{"kode": "P1", "alasan": "uji lain"}])
+    malas = [{**baris, "P_VALUE": "<0,01", "INTERVENSI": "Exosome effect on pulp cells"}] * 3
+    assert any("judul artikel" in m for m in E.periksa_isi(malas, TEKS1, {"judul": "Exosome effect on pulp cells"}))
+    assert E.periksa_isi([], "x" * 5000, {}) and not E.periksa_isi([], "x" * 5000, {}, kosong="artikel review")
+
 
 def test_batch_kurang_satu_studi_dilaporkan():
     bagian = [("R0000001", {"penulis_tahun": "A", "judul": ""}, TEKS1), ("R0000002", {"penulis_tahun": "B", "judul": ""}, TEKS2)]

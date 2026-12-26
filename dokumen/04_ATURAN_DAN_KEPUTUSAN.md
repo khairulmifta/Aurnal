@@ -24,7 +24,10 @@
 - Prompt dan jawaban lewat berkas di VS Code, bukan hanya clipboard, karena clipboard pernah gagal berulang kali.
 - Buka tab di jendela yang sama, jangan jendela baru. Tab ditutup otomatis setelah terbaca, termasuk tab PROMPT.
 - ChatGPT tidak dibuka otomatis; opsi itu ditolak pengguna.
-- Nomor menu berurutan sesuai fungsi. Risiko bias sebelum ekstraksi.
+- Nomor menu berurutan sesuai fungsi. Risiko bias sebelum ekstraksi, Otomasi paling akhir di bagian analisis.
+- Setiap daftar panjang diberi nomor dan garis pemisah. Akibat pilihan dijelaskan sebelum dipilih.
+- Setiap pekerjaan per studi menawarkan "lanjutkan sisanya" dan "ulang".
+- Versi lama program dan hasil lama diarsipkan, tidak dihapus.
 - Salah ketik kecil di jawaban AI tidak boleh menggagalkan seluruh batch.
 - CSV: satu variabel per sel. Tampilan CMD berwarna.
 - Hasil sesi lama diarsipkan dan tidak dibaca lagi kecuali diminta.
@@ -47,6 +50,13 @@
 | Sistem dan proyek di folder terpisah | Program bisa diperbarui dan dibagikan tanpa menyentuh data |
 | ZIP dan GitHub memakai daftar izin, bukan daftar larangan | Berkas baru yang lupa didaftarkan tidak ikut, bukan malah bocor |
 | ZIP lengkap hanya membawa OCR Inggris dan Indonesia | Hanya itu yang dipakai program; ukurannya jauh lebih kecil |
+| Bawaan proyek baru adalah tinjauan sistematis | Paling ketat; jenis lain bisa dipilih saat proyek dibuat |
+| Istilah antarkelompok digabung dengan DAN | Dengan ATAU, artikel di luar topik lolos |
+| Artikel tanpa abstrak menjadi R, bukan T | Studi relevan tidak boleh hilang hanya karena metadatanya kurang |
+| Tidak ada batas jumlah tersembunyi | Unduhan pernah berhenti di 50 tanpa memberi tahu |
+| PDF dikenali dari isi, bukan nama berkas | Tiga PDF pernah masuk ke studi yang salah karena namanya mirip |
+| Alasan T dipilih dari daftar kode | PRISMA memerlukan alasan yang bisa dihitung |
+| Kalibrasi hanya untuk AI lokal | Jawaban AI online sudah diperiksa kutipannya, dan ada penilai kedua |
 | Hanya DOI yang dikirim ke Crossref/OpenAlex | Cukup untuk metadata, tanpa membuka isi proyek |
 
 ## Gaya bahasa
