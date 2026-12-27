@@ -20,7 +20,7 @@ import time
 from argparse import Namespace
 from pathlib import Path
 
-from nrw import rob, ui
+from nrw import keputusan, rob, tables, ui
 
 KOLOM = ["TABLE_ID", "ROW_ID", "STUDY_ID", "PENULIS_TAHUN", "MODEL_STUDI", "SAMPEL_N", "INTERVENSI", "DOSIS_DURASI",
          "PEMBANDING", "PARAMETER", "SATUAN", "NILAI_SAMPEL", "NILAI_PEMBANDING", "P_VALUE", "SIGNIFIKANSI",
@@ -48,7 +48,7 @@ ATURAN_KOLOM = ('Satu baris = satu parameter, satu kelompok perlakuan, satu pemb
                 'SIGNIFIKANSI: "signifikan", "tidak signifikan", atau "NR". '
                 'SAMPEL_N: deskripsi sampel lalu jumlah dalam kurung, contoh "tikus Wistar (6)" atau "S. mutans, ulangan (3)". '
                 'MODEL_STUDI, SAMPEL_N, INTERVENSI, DOSIS_DURASI, PEMBANDING: tulis "NR" bila teks memang tidak melaporkannya. '
-                'P_VALUE: contoh "<0,05" atau "=0,032". Cari di seluruh teks, termasuk tabel, keterangan tabel, dan bagian "Kalimat yang memuat nilai p" di akhir bahan; satu nilai p boleh dipakai untuk beberapa baris bila memang berlaku untuk semuanya. '
+                'P_VALUE: hanya nilainya, contoh "<0,05", "=0,032", atau "=6,87x10^-18" (pangkat ditulis dengan ^). Cari di seluruh teks, termasuk tabel, keterangan tabel, dan bagian "Kalimat yang memuat nilai p" di akhir bahan; satu nilai p boleh dipakai untuk beberapa baris bila memang berlaku untuk semuanya. '
                 'KUTIPAN: kalimat atau baris tabel persis dari teks yang memuat angkanya, paling banyak 40 kata. '
                 'HASIL_DESKRIPTIF: satu kalimat ringkas dengan kata Anda sendiri. '
                 'Hanya luaran penelitian ini, bukan angka dari pustaka lain, dan paling banyak 40 baris. Kolom lain yang tidak ada di teks dikosongkan.\n')
@@ -110,6 +110,10 @@ def verifikasi(baris: dict, teks: str, manual: bool = False) -> tuple[str, str]:
     Angka yang ada di teks saja belum cukup, karena bisa dipasangkan dengan parameter yang salah. manual = diisi pengguna sendiri."""
     catatan = []
     kut = (baris.get("KUTIPAN") or "").strip()
+    if kut.upper().startswith("[GRAFIK"):
+        return "graph_estimate", "dibaca dari grafik, nilai perkiraan; cek ke PDF"
+    if kut.upper().startswith("[GAMBAR"):
+        return ST_CEK, "dibaca dari tabel berbentuk gambar; cek ke PDF"
     if not manual:
         if not kut:
             catatan.append("tanpa kutipan sumber")
@@ -272,6 +276,9 @@ def periksa_isi(baris: list[dict], teks: str, meta: dict, dilewati=None, kosong:
     n, masalah = len(baris), []
 
     def bagian(syarat) -> float: return sum(1 for b in baris if syarat(b)) / n
+    aneh = [f"baris {i}: '{b.get('P_VALUE', '')[:50]}'" for i, b in enumerate(baris, 1) if tables.parse_p(b.get("P_VALUE", ""))[0] == "invalid"]
+    if aneh:
+        masalah.append("P_VALUE tidak terbaca pada " + "; ".join(aneh[:5]) + ". Tulis hanya nilainya, misalnya '<0,05', '=0,032', atau '=6,87x10^-18'. Bila angka dan keterangannya bertentangan di artikel, tulis NR dan jelaskan di HASIL_DESKRIPTIF")
     judul = rob.norm(meta.get("judul", ""))[:40]
     if judul and bagian(lambda b: rob.norm(b.get("INTERVENSI", "")).startswith(judul)) > 0.5:
         masalah.append("INTERVENSI berisi judul artikel. Tulis bahan yang diberikan, misalnya 'ekstrak etanol daun gambir'")
@@ -320,8 +327,13 @@ def baku_f26b(b: dict) -> dict:
     row["RESULT_TYPE"] = "numeric" if re.search(r"(?<![\w-])[<>=~]?\s*-?\d", row["NILAI_SAMPEL"]) else "descriptive"   # 'dpsc-3924' adalah nama sampel
     row["SIGNIFIKANSI"] = {"yes": "signifikan", "significant": "signifikan", "ya": "signifikan", "no": "tidak signifikan", "tidak": "tidak signifikan",
                            "not significant": "tidak signifikan"}.get(row["SIGNIFIKANSI"].lower(), row["SIGNIFIKANSI"])
-    if re.match(r"^p\s*[<>=≤≥]", row["P_VALUE"], re.I):
-        row["P_VALUE"] = re.sub(r"\s+", "", row["P_VALUE"][1:])
+    if row["P_VALUE"]:
+        if tables.parse_p(row["P_VALUE"])[0] == "invalid":          # kalimat atau nilai bertentangan: tidak boleh menghentikan pembuatan tabel
+            status = ST_CEK
+            catatan.append(f"nilai p di sumber tidak jelas: '{row['P_VALUE'][:60]}'")
+            row["P_VALUE"] = "NR"
+        else:
+            row["P_VALUE"] = tables.rapikan_p(row["P_VALUE"])
     if row["RESULT_TYPE"] == "numeric" and not row["P_VALUE"]:
         row["P_VALUE"] = "NR"
     diisi = [k for k in WAJIB_NR if not row[k]]
@@ -334,20 +346,42 @@ def baku_f26b(b: dict) -> dict:
     return row
 
 
+# Kelas desain untuk tabel: (tulisan di kolom Model studi, judul tabel)
+KELAS = {"manusia": ("Klinis", "studi pada manusia"), "hewan": ("In vivo", "studi hewan (in vivo)"), "in vitro": ("In vitro", "studi in vitro"),
+         "in silico": ("In silico", "studi in silico"), "analisis bahan": ("Analisis bahan", "analisis dan formulasi bahan"), "review": ("Review", "artikel review"), "lainnya": ("Lainnya", "studi lain")}
+_KE_KELAS = {"RCT": "manusia", "non-RCT": "manusia", "diagnostik": "manusia", "prediksi": "manusia", "review sistematik": "review", "review naratif": "review"}
+
+
+def kelas_desain(p: Path, rid: str) -> str:
+    """Kelas desain baku dari penilaian desain studi. 'lainnya' bila desainnya belum ditentukan."""
+    d = (rob.muat_studi_json(p, rid) or {}).get("desain", "")
+    return _KE_KELAS.get(d, d if d in KELAS else "lainnya")
+
+
+def tanpa_data(p: Path) -> list[str]:
+    """Studi aktif yang sudah diekstrak tetapi tidak menghasilkan satu baris pun."""
+    return [f.stem for f in keputusan.berkas_aktif(p, FOLDER) if not json.loads(f.read_text(encoding="utf-8")).get("baris")]
+
+
 def bangun_tabel(p: Path) -> dict:
     """Bangun TABEL dari semua studi yang sudah diekstrak. Dijalankan SEBELUM validasi."""
     folder = p / FOLDER
-    files = sorted(folder.glob("R*.json")) if folder.exists() else []
+    files = keputusan.berkas_aktif(p, FOLDER) if folder.exists() else []
+    desain = {}
     (p / TABEL).parent.mkdir(parents=True, exist_ok=True)
     baris_tabel, ringkas = [], []
     for nomor, f in enumerate(files, 1):
         d = json.loads(f.read_text(encoding="utf-8"))
         d["baris"] = [baku_f26b(b) for b in d.get("baris", [])]
         sid = f"S{nomor:03d}"
+        kelas = kelas_desain(p, f.stem)
+        if d["baris"]:
+            desain[kelas] = desain.get(kelas, 0) + 1
         for i, b in enumerate(d.get("baris", []), 1):
             row = {k: "" for k in KOLOM}
-            row.update({"TABLE_ID": "T1", "ROW_ID": f"{sid}-{i:03d}", "STUDY_ID": sid, "PENULIS_TAHUN": d.get("penulis_tahun", "")})
+            row.update({"TABLE_ID": f"T{list(KELAS).index(kelas) + 1}", "ROW_ID": f"{sid}-{i:03d}", "STUDY_ID": sid, "PENULIS_TAHUN": d.get("penulis_tahun", "")})
             row.update({k: b.get(k, "") for k in ISIAN})
+            row["MODEL_STUDI"] = KELAS[kelas][0] if kelas != "lainnya" else row["MODEL_STUDI"]
             row["STATUS_VERIFIKASI"] = b.get("STATUS_VERIFIKASI", "")
             row["CATATAN_TABEL"] = b.get("CATATAN_TABEL", "")
             baris_tabel.append(row)
@@ -356,7 +390,14 @@ def bangun_tabel(p: Path) -> dict:
                         "verified": sum(1 for b in d.get("baris", []) if b.get("STATUS_VERIFIKASI") == ST_OK),
                         "needs_check": sum(1 for b in d.get("baris", []) if b.get("STATUS_VERIFIKASI") == ST_CEK),
                         "sumber": d.get("sumber", "")})
+    urut = {t: i for i, t in enumerate(sorted({r["TABLE_ID"] for r in baris_tabel}), 1)}       # nomor tabel selalu berurutan
+    kelas_nomor = {f"T{i}": k for i, k in enumerate(KELAS, 1)}
+    judul = [{"TABLE_ID": f"T{i}", "JUDUL": f"Hasil ekstraksi: {KELAS[kelas_nomor[t]][1]} ({desain[kelas_nomor[t]]} studi)", "SINGKATAN": "", "CATATAN": ""} for t, i in urut.items()]
+    for r in baris_tabel:
+        r["TABLE_ID"] = f"T{urut[r['TABLE_ID']]}"
+    baris_tabel.sort(key=lambda r: (int(r["TABLE_ID"][1:]), r["ROW_ID"]))
     tabel_f = rob.tulis_csv(p / TABEL, KOLOM, baris_tabel)
+    rob.tulis_csv(p / TABEL.parent / (TABEL.stem + "_META_TABEL.csv"), ["TABLE_ID", "JUDUL", "SINGKATAN", "CATATAN"], judul)
     rob.tulis_csv(p / TABEL.parent / "TABEL_EKSTRAKSI_OTOMATIS_STUDI.csv",
                   ["record_id", "penulis_tahun", "study_id", "jumlah_baris", "verified", "needs_check", "sumber"], ringkas)
     return {"tabel": tabel_f, "studi": len(ringkas), "baris": len(baris_tabel),
@@ -465,7 +506,36 @@ def arahan_paket() -> str:
 - Salin angka persis seperti tertulis, termasuk koma, titik, dan tanda < atau >.
 - LOKASI_SUMBER: halaman, nomor tabel, atau nomor gambar tempat angka tertulis.
 - HASIL_DESKRIPTIF: satu kalimat ringkas dalam bahasa Indonesia. Nama istilah boleh tetap dalam bahasa aslinya.
-- Jangan menghitung atau membaca angka dari grafik. Bila bahan tidak memuat hasil sama sekali, isi `"baris": []` dan jelaskan di `"alasan_kosong"`."""
+- Bila ada berkas `STUDI_<kode>_HALxx.jpg`, itu gambar halaman yang memuat tabel atau grafik. Pakai untuk membaca tabel yang berantakan di teks dan pangkat pada nilai p.
+- Angka dari tabel dalam gambar: KUTIPAN diawali `[GAMBAR HAL xx]` lalu isi baris tabelnya. Angka yang dibaca dari tinggi batang atau titik grafik: KUTIPAN diawali `[GRAFIK HAL xx]`, dan nilainya ditulis sebagai perkiraan apa adanya. Keduanya ditandai untuk diperiksa penulis.
+- Jangan menghitung angka baru. Bila bahan tidak memuat hasil sama sekali, isi `"baris": []` dan jelaskan di `"alasan_kosong"`."""
+
+
+MAKS_GAMBAR = 4
+
+
+def gambar_studi(p: Path, rid: str) -> dict:
+    """{nama: JPEG} halaman PDF yang memuat tabel atau grafik hasil, supaya AI yang bisa melihat gambar tidak hanya bergantung pada teks."""
+    from nrw import berkas
+    from nrw.common import modul_pdf
+    lib, f = modul_pdf(), berkas.indeks_pdf(p).get(rid)
+    if not lib or not f:
+        return {}
+    hasil = {}
+    try:
+        with lib.open(str(f)) as d:
+            calon = []
+            for i in range(d.page_count):
+                t = d[i].get_text("text")
+                judul = len(re.findall(r"^\s*(?:Table|Tabel|Fig(?:ure)?|Gambar)\s*\.?\s*\d", t, re.I | re.M))
+                pindai = len(t.strip()) < 100
+                if judul or pindai:
+                    calon.append((-(judul + bool(d[i].get_images()) + (2 if pindai and i else 0)), i))
+            for _, i in sorted(sorted(calon)[:MAKS_GAMBAR], key=lambda x: x[1]):
+                hasil[f"STUDI_{rid}_HAL{i + 1:02d}.jpg"] = d[i].get_pixmap(dpi=110).tobytes("jpeg")
+    except Exception:  # noqa: BLE001 - PDF rusak: teksnya tetap dipakai
+        return hasil
+    return hasil
 
 
 def tugas_paket(p: Path, ada: list) -> list:
@@ -485,7 +555,7 @@ def tugas_paket(p: Path, ada: list) -> list:
         hasil.append(jalur_ai.Tugas(
             tag=f"EKSTRAKSI_{rid}", jenis="Ekstraksi", judul=meta.get("penulis_tahun", rid), arahan=[("EKSTRAKSI", arahan_paket())],
             bahan=jalur_ai.bahan_studi(rid, meta.get("penulis_tahun", ""), meta.get("judul", ""), teks),
-            baca=baca, simpan=lambda b, rid=rid, meta=meta: simpan(p, rid, meta, b, "C_online_paket")))
+            baca=baca, simpan=lambda b, rid=rid, meta=meta: simpan(p, rid, meta, b, "C_online_paket"), gambar=lambda rid=rid: gambar_studi(p, rid)))
     return hasil
 
 
@@ -563,6 +633,51 @@ def jalankan(ctx, p: Path, wb_dir: Path, clip_fn=None) -> None:
                           f"{ringkas['verified']} terverifikasi, {ringkas['needs_check']} perlu cek)"))
 
 
+def sunting_sel(s: "rob.Sesi", p: Path) -> None:
+    """Ubah satu sel tabel langsung di data ekstraksi. Nilai lama tetap tercatat di catatan dan di folder cadangan."""
+    bangun_tabel(p)
+    ragu = []
+    for f in keputusan.berkas_aktif(p, FOLDER):
+        d = json.loads(f.read_text(encoding="utf-8"))
+        ragu += [(f, i, d.get("penulis_tahun", ""), b.get("PARAMETER", ""), b["P_VALUE"]) for i, b in enumerate(d.get("baris", [])) if b.get("P_VALUE") and tables.parse_p(b["P_VALUE"])[0] == "invalid"]
+    if ragu:
+        s.cetak(ui.peringatan(f"{len(ragu)} nilai p di sumber tidak jelas dan sementara ditulis NR:"))
+        for n, (f, i, a, par, v) in enumerate(ragu, 1):
+            s.cetak(f"  [{n:>2}] {a[:24]:<24} {par[:30]:<30} {v[:40]}")
+    peta = {r["ROW_ID"]: r for r in rob.baca_csv(p / TABEL)}
+    berkas_ = {f"S{n:03d}": f for n, f in enumerate(keputusan.berkas_aktif(p, FOLDER), 1)}
+    while True:
+        q = s.tanya("\nNomor di atas, atau ROW_ID dari tabel, contoh S011-005 (Enter = selesai): ").strip().upper()
+        if not q:
+            break
+        if q.isdigit() and 1 <= int(q) <= len(ragu):
+            f, i = ragu[int(q) - 1][:2]
+        elif q in peta:
+            f, i = berkas_[q.split("-")[0]], int(q.split("-")[1]) - 1
+        else:
+            s.cetak(ui.peringatan("Tidak ditemukan."))
+            continue
+        d = json.loads(f.read_text(encoding="utf-8"))
+        b = d["baris"][i]
+        s.cetak("\n".join(f"  [{n:>2}] {k}: {str(b.get(k, ''))[:90]}" for n, k in enumerate(ISIAN, 1)))
+        k = s.tanya("Nomor kolom (Enter = P_VALUE): ").strip() or str(ISIAN.index("P_VALUE") + 1)
+        if not k.isdigit() or not 1 <= int(k) <= len(ISIAN):
+            continue
+        k = ISIAN[int(k) - 1]
+        v = s.tanya(f"{k} baru (kosong = batal): ").strip()
+        if not v:
+            continue
+        if k == "P_VALUE" and tables.parse_p(v)[0] == "invalid":
+            s.cetak(ui.peringatan("Nilai p tidak terbaca. Contoh: <0,05  =0,032  6,87x10^-18  NR"))
+            continue
+        _cadangkan(p, f.stem)
+        b["CATATAN_TABEL"] = "; ".join(x for x in (b.get("CATATAN_TABEL", ""), f"{k} diubah penulis, semula '{b.get(k, '')}'") if x)
+        b[k] = v
+        f.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+        s.cetak(ui.sukses("Tersimpan."))
+    bangun_tabel(p)
+
+
 def menu(ctx, p: Path, wb_dir: Path) -> None:
     """Halaman ekstraksi data (tahap 7)."""
     s = rob.Sesi(ctx, p, wb_dir)
@@ -575,7 +690,8 @@ def menu(ctx, p: Path, wb_dir: Path) -> None:
                 ("Jalankan ekstraksi", "Ambil hasil penelitian dari teks PDF ke tabel, dengan AI lokal, AI online, atau manual."),
                 ("Lihat tabel hasil", "Tampil di sini dan dibuka di Excel."),
                 ("Cek ulang angka", "Cocokkan lagi semua angka tersimpan ke teks PDF dengan aturan terbaru. Isinya tidak diubah."),
-                ("Buat DOCX tabel F26b", "Tabel siap publikasi. Tabel divalidasi dulu, baru dibangun."),
+                ("Buat DOCX tabel F26b", "Satu tabel per desain studi. Divalidasi dulu, baru dibangun."),
+                ("Perbaiki isi sel", "Ubah nilai yang salah, misalnya nilai p. Perubahan disimpan di data sumbernya, jadi tidak hilang saat tabel dibangun ulang."),
             ])
             if j == 1:
                 jalankan(ctx, p, wb_dir)
@@ -586,6 +702,8 @@ def menu(ctx, p: Path, wb_dir: Path) -> None:
                 n = verifikasi_ulang(p)
                 r = bangun_tabel(p)
                 ctx.say(ui.sukses(f"{n} baris berubah status. Sekarang {r['verified']} terverifikasi dan {r['needs_check']} perlu cek."))
+            elif j == 5:
+                sunting_sel(s, p)
             else:
                 try:
                     buat_docx_f26b(ctx, p)

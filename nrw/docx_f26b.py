@@ -17,13 +17,14 @@ from typing import Optional
 from xml.sax.saxutils import escape
 
 from .common import Ctx, WorkbenchError
+from . import keputusan
 from . import tables as T
 
 BORDER_BLACK = "000000"
 BORDER_GRAY = "808080"
-SZ_BODY = 14      # 7 pt
-SZ_CAPTION = 20   # 10 pt
-SZ_LEGEND = 17    # 8,5 pt
+SZ_BODY = 16      # 8 pt
+SZ_CAPTION = 18   # 9 pt
+SZ_LEGEND = 16    # 8 pt
 LATIN_ITALIC = T.LATIN_ITALIC
 
 
@@ -228,7 +229,7 @@ def _write_package(base: Path, out: Path, new_document_xml: str) -> None:
             zout.writestr(item, data)
 
 
-def prepare_blocks(m: T.Matrix, wb_dir: Path, merge_cells: bool = False, only_verified: bool = False,
+def prepare_blocks(m: T.Matrix, wb_dir: Path, merge_cells: bool = True, only_verified: bool = False, p: Optional[Path] = None,
                    placeholder_unknown: bool = True) -> tuple[dict, dict, list[T.Issue]]:
     """Kembalikan ({table_id: xml_block}, {table_id: [singkatan tak dikenal]}, issues_tambahan)."""
     extra: list[T.Issue] = []
@@ -253,6 +254,11 @@ def prepare_blocks(m: T.Matrix, wb_dir: Path, merge_cells: bool = False, only_ve
         number = T.table_number(tid, seq)
         meta_abbr = T.parse_meta_abbr(meta.get("singkatan", ""))
         entries, tail, unk = T.build_legend(rendered, gloss, meta_abbr, placeholder_unknown=placeholder_unknown)
+        if unk and p:                                              # cari kepanjangan di PDF studinya; kode kelompok dan rumus kimia tidak dijelaskan
+            from . import singkatan
+            s = singkatan.lengkapi(p, unk, [f.stem for f in keputusan.berkas_aktif(p, Path("04_EXTRACTION") / "DATA_EKSTRAKSI")])
+            entries, tail, _ = T.build_legend(rendered, gloss, {**s["entri"], **meta_abbr}, placeholder_unknown=False)
+            unk = s["sisa"]
         unknowns[tid] = unk
         notes = []
         if meta.get("catatan"):

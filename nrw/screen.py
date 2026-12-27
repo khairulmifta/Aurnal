@@ -1002,6 +1002,8 @@ def _prisma(ctx: Ctx, project: Path) -> None:
     ctx.say(ui.sukses(f"PRISMA 2020: {d['teridentifikasi']} teridentifikasi, {d['disaring']} disaring, {d['dicari']} dicari, {d['diikutkan']} diikutkan."))
     if prisma.sementara(d):
         ctx.say(ui.peringatan(f"Masih SEMENTARA: {d['ragu'] + d['belum']} rekaman belum diputuskan."))
+    if n := d["dikeluarkan_alasan"].get("TANPA_ALASAN", 0):
+        ctx.say(ui.peringatan(f"{n} artikel dikeluarkan tanpa alasan tertulis. Peninjau jurnal akan menanyakannya; nilai ulang artikel itu lewat menu Screening supaya alasannya tercatat."))
     ctx.say(f"  Folder: {r['folder'].relative_to(project)}")
     buka(r["folder"])
 

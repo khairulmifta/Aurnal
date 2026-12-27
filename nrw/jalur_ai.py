@@ -27,7 +27,8 @@ URUTAN = (SATU, PAKET, FOLDER)
 NAMA = {SATU: "Satu per satu", PAKET: "Paket berkas", FOLDER: "Akses folder"}
 PENGATURAN = Path("10_QA") / "PENGATURAN.json"
 KERJA = Path("AI_KERJA")
-MAKS_FOLDER = 10              # bahan per putaran pada cara folder; bagian kecil membuat AI membaca, bukan menulis skrip
+MAKS_FOLDER = 100_000              # cara folder: semua tugas disiapkan sekaligus, lalu dibagi menjadi bagian-bagian kecil di TUGAS.md
+PER_BAGIAN = 10               # tugas per bagian; bagian kecil membuat AI membaca, bukan menulis skrip
 MAKS_LAMPIRAN = 10            # TUGAS.md + 9 bahan; batas lampiran per pesan yang aman untuk kebanyakan AI
 JEDA_S = 1.0
 BATAS_JAWABAN = 20_000_000    # byte per berkas jawaban
@@ -49,6 +50,7 @@ class Tugas:
     masalah: list = field(default_factory=list)
     catatan: list = field(default_factory=list)
     selesai: bool = False
+    gambar: Callable[[], dict] | None = field(default=None, repr=False)   # {nama: bytes}; hanya dipakai cara folder
 
     @property
     def berkas(self) -> str:
@@ -208,9 +210,10 @@ CARA_FOLDER = """## Cara bekerja di folder ini
 1. Bahan ada di subfolder `BAHAN`. Tulis jawaban ke subfolder `JAWABAN`, satu berkas JSON untuk setiap baris pada tabel di atas, dengan nama persis.
 2. Kerjakan satu tugas sampai selesai, simpan berkasnya, baru lanjut ke tugas berikutnya.
 3. Program di komputer pengguna memeriksa setiap berkas dalam beberapa detik dan menulis hasilnya di `UMPAN_BALIK.md`. Baca berkas itu setelah menyimpan. Bila ada yang perlu diperbaiki, perbaiki berkas jawabannya dan simpan lagi.
-4. Setelah semua jawaban diterima, tunggu sekitar 30 detik lalu baca ulang `TUGAS.md`. Bila nomor putarannya bertambah, kerjakan putaran itu. Berhenti hanya bila `UMPAN_BALIK.md` menyatakan **SEMUA SELESAI**.
-5. Bila Anda tidak bisa menunggu, berhentilah dan katakan bahwa putaran ini selesai. Pengguna akan menulis "lanjut".
-6. Baca dan tulis hanya di dalam folder ini. Jangan mengubah `TUGAS.md`, `UMPAN_BALIK.md`, `SESI.json`, atau isi `BAHAN`. Jangan menghapus berkas apa pun.
+4. Tugas dibagi menjadi beberapa **bagian**. Kerjakan bagian demi bagian, dan buka hanya bahan milik bagian yang sedang dikerjakan. Bila perintah pengguna menyebut nomor bagian, kerjakan bagian itu saja karena bagian lain dikerjakan sesi AI lain. Jangan mengerjakan tugas yang berkas jawabannya sudah ada.
+5. Setelah semua jawaban diterima, tunggu sekitar 30 detik lalu baca ulang `TUGAS.md`. Bila nomor putarannya bertambah, kerjakan putaran itu. Berhenti hanya bila `UMPAN_BALIK.md` menyatakan **SEMUA SELESAI**.
+6. Bila Anda tidak bisa menunggu, berhentilah dan katakan bahwa putaran ini selesai. Pengguna akan menulis "lanjut".
+7. Baca dan tulis hanya di dalam folder ini. Jangan mengubah `TUGAS.md`, `UMPAN_BALIK.md`, `SESI.json`, atau isi `BAHAN`. Jangan menghapus berkas apa pun.
 """
 
 
@@ -220,6 +223,8 @@ def isi_tugas(tugas: list[Tugas], jalur: str, putaran: int = 1, bagian: str = ""
          "Anda membantu penulis tinjauan literatur ilmiah. Kerjakan semua tugas pada tabel ini sampai selesai, tanpa menunggu konfirmasi.", "",
          "## Daftar tugas", "", "| No | Kode | Yang dikerjakan | Studi | Bahan | Berkas jawaban |", "|---|---|---|---|---|---|"]
     for i, t in enumerate(tugas, 1):
+        if jalur == FOLDER and len(tugas) > PER_BAGIAN and (i - 1) % PER_BAGIAN == 0:
+            b.append(f"| | **BAGIAN {(i - 1) // PER_BAGIAN + 1}** | | | | |")
         b.append(f"| {i} | `{t.tag}` | {t.jenis}{' (' + t.rincian + ')' if t.rincian else ''} | {t.judul} | {', '.join(f'`{x}`' for x in t.bahan)} | `{t.berkas}` |")
     b += ["", "## Aturan untuk semua tugas", "",
           "- Pakai hanya isi berkas bahan. Jangan memakai pengetahuan lain, jangan menebak, dan jangan mengarang angka, nama, atau kutipan.",
@@ -253,6 +258,13 @@ def perintah(p: Path, jalur: str, putaran: int = 1) -> str:
         return "Lanjut. TUGAS.md di folder AI_KERJA sudah berisi putaran baru. Baca ulang dan kerjakan sampai UMPAN_BALIK.md menyatakan SEMUA SELESAI."
     return (f"Kamu punya akses ke folder {p / KERJA}. Baca TUGAS.md di folder itu, lalu kerjakan semua tugasnya sampai UMPAN_BALIK.md menyatakan SEMUA SELESAI. "
             "Tulis jawaban hanya ke subfolder JAWABAN, dan bekerja hanya di dalam folder itu. Jangan bertanya balik kecuali benar-benar terhalang.")
+
+
+def perintah_bagi(p: Path, tugas: list[Tugas], sesi: int) -> list[str]:
+    """Perintah untuk beberapa sesi AI sekaligus. Tiap sesi mendapat bagian yang berbeda."""
+    n = (len(tugas) + PER_BAGIAN - 1) // PER_BAGIAN
+    sesi = max(1, min(sesi, n))
+    return [perintah(p, FOLDER) + f" Kerjakan HANYA bagian {', '.join(str(b) for b in range(s + 1, n + 1, sesi))}; bagian lain dikerjakan sesi AI lain." for s in range(sesi)]
 
 
 def perintah_perbaikan(tugas: list[Tugas]) -> str:
@@ -338,6 +350,7 @@ class Pemantau:
         self.abaikan = dict(abaikan)                                  # berkas yang sudah ada sebelum sesi ini
         self.putaran, self.terakhir = putaran, terakhir_
         self.dir = s.p / KERJA
+        self.semua = list(tugas)
         self.lihat: dict = {}                                         # kunci berkas pada pemindaian sebelumnya
         self.dibaca: dict = {}
 
@@ -388,11 +401,11 @@ class Pemantau:
             return bool(t)
         ada = False
         for obj in objek:
-            cocok = cocokkan(obj, nama, self.tugas)
+            cocok = cocokkan(obj, nama, self.semua)                  # jawaban paket lain yang datang terlambat tetap diterima
             if not cocok:
                 s.cetak(ui.redup(f"  {nama}: bukan jawaban untuk tugas di paket ini, dilewati."))
             for tag, isi in cocok.items():
-                t = next(x for x in self.tugas if x.tag == tag)
+                t = next(x for x in self.semua if x.tag == tag)
                 if t.selesai:
                     continue
                 ada = True
@@ -499,6 +512,10 @@ def _siapkan(s, tugas: list[Tugas], jalur: str, putaran: int, bagian: str, unduh
     for nama, isi in _bahan(tugas).items():
         (letak / nama).write_text(isi, encoding="utf-8")
         kirim.append(letak / nama)
+    if jalur == FOLDER:
+        for t in tugas:
+            for nama, isi in (t.gambar() if t.gambar else {}).items():
+                (letak / nama).write_bytes(isi)
     tugas_f = (letak if jalur == PAKET else akar) / "TUGAS.md"
     tugas_f.write_text(teks, encoding="utf-8")                        # ditulis terakhir: agen yang menunggu tidak membaca paket setengah jadi
     pm = Pemantau(s, tugas, jalur, unduhan, {}, putaran, True)
@@ -531,11 +548,14 @@ def _catatan(s, teks: str) -> None:
         s.cetak(ui.redup(b))
 
 
-def _kerjakan_grup(s, tugas: list[Tugas], jalur: str, putaran: int, terakhir_: bool, nomor: int, total: int, unduhan: Path | None, jeda: float, batas_s: float | None) -> None:
+def _kerjakan_grup(s, tugas: list[Tugas], jalur: str, putaran: int, terakhir_: bool, nomor: int, total: int, unduhan: Path | None, jeda: float, batas_s: float | None, semua: list | None = None, abaikan_lama: dict | None = None) -> dict:
     bagian = f" (paket {nomor} dari {total})" if total > 1 else ""
     unduh = (unduhan or folder_unduhan()) if jalur == PAKET else None
     kirim, abaikan, lanjutan = _siapkan(s, tugas, jalur, putaran, bagian, unduh)
+    if abaikan_lama is not None and not lanjutan:                     # berkas yang datang di sela dua paket tetap harus dibaca
+        abaikan = abaikan_lama
     pm = Pemantau(s, tugas, jalur, unduh, abaikan, putaran, terakhir_)
+    pm.semua = semua or tugas
     pm.umpan_balik()
     kalimat = perintah(s.p, jalur, putaran)
     s.cetak(ui.bagian(f"{NAMA[jalur]}{bagian}: {len(tugas)} jawaban diminta"))
@@ -550,6 +570,8 @@ def _kerjakan_grup(s, tugas: list[Tugas], jalur: str, putaran: int, terakhir_: b
         s.cetak(ui.redup("  Bila AI sudah berhenti: ketik P, tempel di percakapan yang sama, lalu kirim."))
     s.cetak(ui.tombol([("Enter", "lihat status"), ("P", "salin perintah atau permintaan perbaikan"), ("B", "buka folder")]
                       + ([("L", "salin lampiran lagi"), ("J", "tempel jawaban sebagai teks")] if jalur == PAKET else [])
+                      + ([("N", "paket berikutnya tanpa menunggu, untuk sesi AI lain")] if nomor < total else [])
+                      + ([("angka 2-9", "bagi ke beberapa sesi AI")] if jalur == FOLDER and len(tugas) > PER_BAGIAN else [])
                       + [("S", "lanjut dengan yang sudah diterima"), ("0", "berhenti")]))
     s.cetak("")
     buf: list = []
@@ -565,8 +587,17 @@ def _kerjakan_grup(s, tugas: list[Tugas], jalur: str, putaran: int, terakhir_: b
             k = k.lower()
             if k == "0":
                 raise rob.KeluarRob()
-            if k == "s":
+            if k == "s" or (k == "n" and nomor < total):
                 break
+            if jalur == FOLDER and k.isdigit() and 2 <= int(k) <= 9 and len(tugas) > PER_BAGIAN:
+                daftar = perintah_bagi(s.p, tugas, int(k))
+                for i, d in enumerate(daftar, 1):
+                    s.cetak(f"\n  {ui.warnai(f'Sesi AI {i}', 'bold', 'cyan')}\n{d}")
+                f = s.p / KERJA / "PERINTAH_PER_SESI.txt"
+                f.write_text("\n\n".join(f"SESI {i}\n{d}" for i, d in enumerate(daftar, 1)), encoding="utf-8")
+                s.cetak(ui.info(f"Buka {len(daftar)} percakapan AI dan tempel satu perintah di tiap percakapan. Semuanya juga ada di {f.name}."))
+                editor.buka(f)
+                continue
             if k == "p":
                 teks = perintah_perbaikan(tugas) if any(t.masalah for t in tugas if not t.selesai) and jalur == PAKET else kalimat
                 s.cetak(ui.sukses("Tersalin. Tempel di AI dengan Ctrl+V.") if editor.salin_teks(teks) else teks)
@@ -594,7 +625,31 @@ def _kerjakan_grup(s, tugas: list[Tugas], jalur: str, putaran: int, terakhir_: b
         tutup(s, [tab_gabungan])
     sisa = [t for t in tugas if not t.selesai]
     s.cetak(ui.sukses((f"Semua {len(tugas)} jawaban" if len(tugas) > 1 else "Jawaban") + " diterima dan disimpan.") if not sisa else
-            ui.peringatan(f"{len(sisa)} jawaban belum lengkap: {', '.join(t.tag for t in sisa)}. Jalankan lagi untuk melanjutkan."))
+            ui.peringatan(f"{len(sisa)} jawaban paket ini belum masuk dan tetap ditunggu." if nomor < total else f"{len(sisa)} jawaban belum lengkap: {', '.join(t.tag for t in sisa[:12])}. Jalankan lagi untuk melanjutkan."))
+    return {**pm.abaikan, **pm.dibaca}
+
+
+def _tunggu_sisa(s, sisa: list[Tugas], semua: list[Tugas], unduhan: Path | None, sudah: dict, jeda: float) -> None:
+    """Setelah semua paket dikirim: tetap memantau Unduhan sampai jawaban yang tersisa masuk."""
+    pm = Pemantau(s, sisa, PAKET, unduhan or folder_unduhan(), sudah, 1, True)
+    pm.semua = semua
+    s.cetak(ui.bagian(f"Menunggu {len(sisa)} jawaban terakhir"))
+    s.cetak(ui.tombol([("Enter", "lihat status"), ("P", "salin permintaan perbaikan"), ("S", "lanjut tanpa sisanya"), ("0", "berhenti")]))
+    buf: list = []
+    while any(not t.selesai for t in sisa):
+        pm.pindai()
+        k = rob._ketikan_siap(buf)
+        if k is not None:
+            if k.lower() == "0":
+                raise rob.KeluarRob()
+            if k.lower() == "s":
+                return
+            if k.lower() == "p":
+                teks = perintah_perbaikan([t for t in sisa if not t.selesai])
+                s.cetak(ui.sukses("Tersalin.") if editor.salin_teks(teks) else teks)
+            else:
+                s.cetak(pm.status())
+        time.sleep(jeda)
 
 
 def kerjakan(s, tugas: list[Tugas], jalur: str, putaran: int = 1, terakhir_: bool = True, unduhan: Path | None = None,
@@ -605,8 +660,14 @@ def kerjakan(s, tugas: list[Tugas], jalur: str, putaran: int = 1, terakhir_: boo
         putaran = max(putaran, getattr(s, "putaran_ai", 0) + 1)
         s.putaran_ai = putaran + len(grup) - 1
     try:
+        sudah = None
         for i, g in enumerate(grup, 1):
-            _kerjakan_grup(s, g, jalur, putaran + (i - 1 if jalur == FOLDER else 0), terakhir_ and i == len(grup), i, len(grup), unduhan, JEDA_S if jeda is None else jeda, batas_s)
+            if all(t.selesai for t in g):
+                continue
+            sudah = _kerjakan_grup(s, g, jalur, putaran + (i - 1 if jalur == FOLDER else 0), terakhir_ and i == len(grup), i, len(grup), unduhan, JEDA_S if jeda is None else jeda, batas_s, tugas, sudah)
+        sisa = [t for t in tugas if not t.selesai]
+        if jalur == PAKET and len(grup) > 1 and sisa and batas_s is None:
+            _tunggu_sisa(s, sisa, tugas, unduhan, sudah or {}, JEDA_S if jeda is None else jeda)
     except KeyboardInterrupt:
         raise rob.KeluarRob()
     return {"selesai": [t.tag for t in tugas if t.selesai], "sisa": [t.tag for t in tugas if not t.selesai]}

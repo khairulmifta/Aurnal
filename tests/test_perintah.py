@@ -72,4 +72,4 @@ def test_panel_memisahkan_pdf_dan_teks(tmp_path):
     (p / "04_EXTRACTION" / "TEXT_FOR_SIMILARITY").mkdir(parents=True)
     (p / "04_EXTRACTION" / "TEXT_FOR_SIMILARITY" / "R00000001.txt").write_text("teks", encoding="utf-8")
     assert status.langkah_berikut(status.data(p))[0] == "manual"
-    assert status.langkah_berikut({**status.data(p), "buntu": 1})[0] == "rob"
+    assert status.langkah_berikut({**status.data(p), "buntu": 1})[0] == "extract-data"

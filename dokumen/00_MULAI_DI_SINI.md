@@ -1,6 +1,6 @@
 # Dokumentasi Aurnal
 
-Versi 1.1.0, 26 Desember 2026. Pembaca: siapa pun yang memakai atau melanjutkan sistem ini, manusia maupun AI, tanpa riwayat percakapan sebelumnya.
+Versi 1.2.0, 27 Desember 2026. Pembaca: siapa pun yang memakai atau melanjutkan sistem ini, manusia maupun AI, tanpa riwayat percakapan sebelumnya.
 
 ## Dalam satu paragraf
 

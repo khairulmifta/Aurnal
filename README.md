@@ -6,7 +6,7 @@
 
 **Dari pencarian literatur sampai naskah review bersitasi Vancouver: tinjauan sistematis, cakupan (scoping), atau naratif.**
 
-![Versi](https://img.shields.io/badge/versi-1.1.0-0f766e)
+![Versi](https://img.shields.io/badge/versi-1.2.0-0f766e)
 ![Platform](https://img.shields.io/badge/platform-Windows-0f766e)
 ![Bahasa](https://img.shields.io/badge/bahasa-Indonesia-0f766e)
 ![Data](https://img.shields.io/badge/data-tersimpan%20di%20komputer%20Anda-0f766e)
@@ -27,8 +27,8 @@ flowchart LR
     B --> P[Diagram<br/>PRISMA 2020]
     B --> C[Unduh PDF<br/>open access]
     C --> D[Teks dan OCR]
-    D --> E[Risiko bias<br/>RoB 2, SYRCLE, AMSTAR 2, SANRA]
-    E --> F[Ekstraksi<br/>tabel F26b]
+    D --> E[Ekstraksi<br/>tabel per desain studi]
+    E --> F[Risiko bias<br/>RoB 2, SYRCLE, QUIN, AMSTAR 2, SANRA]
     F --> G[Tema dan draf]
     G --> H[Naskah DOCX<br/>Vancouver]
 ```
@@ -39,7 +39,8 @@ flowchart LR
 - **Mengunduh** PDF open access yang sah. PDF yang Anda ambil sendiri dikenali dari isinya, bukan dari nama berkasnya.
 - **Menilai** risiko bias dengan alat yang sesuai desain studi, lengkap dengan tabel dan gambar lampu lalu lintas.
 - **Mengekstrak** hasil penelitian ke tabel. Setiap angka dicek ke teks PDF.
-- **Menyusun** tema, draf pembahasan, dan naskah DOCX dengan daftar pustaka.
+- **Menyusun** naskah DOCX lengkap: sampul, abstrak dua bahasa, pendahuluan, metode, hasil, pembahasan, kesimpulan, daftar pustaka, dan lampiran.
+- **Mengubah** proyek yang sudah selesai: duplikat ke versi 2, persempit studi, atau ganti sebagian kata kunci, lalu lanjutkan otomatis.
 
 Screening, analisis, dan naskah bisa dikerjakan dengan **AI online**, **AI lokal (Ollama)**, atau **manual**. Untuk AI online ada tiga cara: tempel satu per satu, kirim paket berkas, atau beri AI akses ke satu folder kerja.
 
@@ -64,62 +65,69 @@ Program dan data dipisah:
 | `Aurnal` | Program ini |
 | `Aurnal Proyek` | Data penelitian Anda, satu folder untuk setiap topik |
 
-Lokasi folder proyek bisa diganti lewat menu 26.
+Lokasi folder proyek bisa diganti lewat menu 33.
 
 ## Menu
 
 <details>
-<summary><b>Persiapan, pencarian, dan PDF</b> (menu 1 sampai 10)</summary>
+<summary><b>Persiapan, pencarian, dan PDF</b></summary>
 
 | Menu | Nama | Kegunaan |
 |---|---|---|
 | 1 | Proyek baru | Buat folder untuk satu topik review: sistematis, cakupan, atau naratif. |
 | 2 | Ganti proyek | Pilih proyek yang dikerjakan di sesi ini. |
-| 3 | Kata kunci | Susun kata kunci dan kombinasi query dari judul. |
-| 4 | Kunci dan email | Kunci Semantic Scholar dan email kontak. Boleh dilewati. |
-| 5 | Cari literatur | Delapan basis data sekaligus, duplikat digabung otomatis. |
-| 6 | Screening | Saring judul dan abstrak: lolos, ragu, atau ditolak. AI online bisa menilai semuanya sekaligus. |
-| 7 | Diagram PRISMA | PRISMA 2020 dalam DOCX dan PNG, dihitung otomatis dari log. Bahasa Indonesia dan Inggris. |
-| 8 | Unduh PDF | PDF open access untuk semua studi yang lolos. Bisa dilanjutkan kapan saja. |
-| 9 | Unduh manual | Untuk PDF yang harus dibuka di browser. Anda yang mengunduh, program mengenali isinya. Ada daftar yang belum ada. |
-| 10 | Baca teks PDF | Ubah PDF menjadi teks, termasuk hasil pindai (OCR). Yang sudah dibaca dilewati. |
+| 3 | Duplikat proyek | Salin menjadi versi 2, lalu ubah kata kunci atau studinya. Versi asal tidak berubah. |
+| 4 | Jenis review | Sistematis, cakupan, atau naratif. Ada saran sesuai isi proyek. |
+| 5 | Kata kunci | Susun dari judul, atau ubah sebagian istilah tanpa mengulang pencarian lama. |
+| 6 | Kunci dan email | Kunci Semantic Scholar dan email kontak. Boleh dilewati. |
+| 7 | Cari literatur | Delapan basis data sekaligus, duplikat digabung otomatis. |
+| 8 | Screening | Saring judul dan abstrak: lolos, ragu, atau ditolak. AI online bisa menilai semuanya sekaligus. |
+| 9 | Persempit studi | Ambil sebagian studi yang sudah lolos: topik, desain, tahun, atau jurnal. Bisa dikembalikan. |
+| 10 | Diagram PRISMA | PRISMA 2020 dalam DOCX dan PNG, dihitung otomatis dari log. Bahasa Indonesia dan Inggris. |
+| 11 | Unduh PDF | PDF open access untuk semua studi yang lolos. Bisa dilanjutkan kapan saja. |
+| 12 | Unduh manual | Untuk PDF yang harus dibuka di browser. Anda yang mengunduh, program mengenali isinya. Ada daftar yang belum ada. |
+| 13 | Cek PDF tertukar | Cocokkan setiap PDF dengan judul studinya, lalu perbaiki yang tertukar. |
+| 14 | Baca teks PDF | Ubah PDF menjadi teks, termasuk hasil pindai (OCR). Yang sudah dibaca dilewati. |
 
 </details>
 
 <details>
-<summary><b>Analisis, naskah, dan bantuan AI</b> (menu 11 sampai 25)</summary>
+<summary><b>Analisis, naskah, dan bantuan AI</b></summary>
 
 | Menu | Nama | Kegunaan |
 |---|---|---|
-| 11 | Risiko bias | Nilai mutu studi. Tabel lampu lalu lintas dan gambarnya langsung jadi. |
-| 12 | Ekstraksi data | Salin hasil penelitian ke tabel F26b. Angka dicek ke PDF. |
-| 13 | Matriks sintesis | Satu DOCX berisi semua hasil dan risiko bias. |
-| 14 | Template tabel | Tabel F26b kosong untuk diisi sendiri di Excel. |
-| 15 | Validasi tabel | Periksa kelengkapan dan format tabel F26b. |
-| 16 | Bangun tabel DOCX | Tabel F26b siap publikasi. |
-| 17 | Otomasi | Kerjakan semua yang tersisa sekaligus, dari risiko bias sampai naskah. |
-| 18 | Tema dan draf | Kerangka, tema, dan draf pembahasan, berurutan. |
-| 19 | Ekspor naskah | Naskah DOCX dengan sitasi Vancouver dan daftar pustaka. |
-| 20 | Cek sitasi | Periksa nomor, urutan, dan format sitasi naskah Anda. |
-| 21 | Audit format | Periksa font, margin, tabel, dan heading naskah. |
-| 22 | Cek kemiripan | Bandingkan dengan PDF dan naskah lama. Bukan pengganti Turnitin. |
-| 23 | Arsip | Salin semua hasil akhir ke folder arsip. Tidak menghapus apa pun. |
-| 24 | Cara kerja AI | Pilih satu per satu, paket berkas, atau akses folder. Ada uji tab VS Code. |
-| 25 | Paket konteks AI | Ringkasan proyek untuk dilanjutkan di percakapan AI lain. |
+| 15 | Ekstraksi data | Salin hasil penelitian ke tabel F26b. Angka dicek ke PDF. |
+| 16 | Template tabel | Tabel F26b kosong untuk diisi sendiri di Excel. |
+| 17 | Validasi tabel | Periksa kelengkapan dan format tabel F26b. |
+| 18 | Bangun tabel DOCX | Tabel F26b siap publikasi. |
+| 19 | Risiko bias | Nilai mutu studi. Tabel lampu lalu lintas dan gambarnya langsung jadi. |
+| 20 | Matriks sintesis | Satu DOCX berisi semua hasil dan risiko bias. |
+| 21 | Otomasi | Kerjakan semua yang tersisa sekaligus, dari risiko bias sampai naskah. |
+| 22 | Lanjutkan otomatis | Setelah studi berubah: kerjakan yang kurang saja, dari PDF sampai naskah DOCX. |
+| 23 | Tema dan draf | Kerangka, tema, dan draf pembahasan, berurutan. |
+| 24 | Identitas sampul | Judul, penulis, NIM, pembimbing, lembaga, registrasi, dan penilai. |
+| 25 | Ekspor naskah | Naskah lengkap dari sampul sampai lampiran, mengikuti jurnal acuan. |
+| 26 | Cek dan perbaiki sitasi | Periksa nomor dan daftar pustaka, lalu lengkapi otomatis ke berkas baru. |
+| 27 | Audit format | Periksa kelengkapan bagian, font, margin, tabel, dan heading naskah. |
+| 28 | Cek kemiripan | Bandingkan dengan PDF dan naskah lama. Bukan pengganti Turnitin. |
+| 29 | Bandingkan versi | Studi yang masuk dan keluar dibandingkan proyek asalnya. |
+| 30 | Arsip | Salin semua hasil akhir ke folder arsip. Tidak menghapus apa pun. |
+| 31 | Cara kerja AI | Pilih satu per satu, paket berkas, atau akses folder. Ada uji tab VS Code. |
+| 32 | Paket konteks AI | Ringkasan proyek untuk dilanjutkan di percakapan AI lain. |
 
 </details>
 
 <details>
-<summary><b>Sistem Aurnal</b> (menu 26 sampai 31)</summary>
+<summary><b>Sistem Aurnal</b></summary>
 
 | Menu | Nama | Kegunaan |
 |---|---|---|
-| 26 | Lokasi proyek | Lihat atau ganti folder tempat semua proyek disimpan. |
-| 27 | Buat ZIP | Salinan Aurnal untuk laptop lain atau GitHub. Proyek Anda tidak ikut. |
-| 28 | Ikon Desktop | Buat atau perbaiki ikon Aurnal di Desktop. |
-| 29 | Pasang pelengkap | Pasang pustaka yang belum ada. Selalu bertanya dulu. |
-| 30 | Cek alat | Lihat fitur mana yang aktif di komputer ini. |
-| 31 | Uji mandiri | Jalankan tes bawaan program. |
+| 33 | Lokasi proyek | Lihat atau ganti folder tempat semua proyek disimpan. |
+| 34 | Buat ZIP | Salinan Aurnal untuk laptop lain atau GitHub. Proyek Anda tidak ikut. |
+| 35 | Ikon Desktop | Buat atau perbaiki ikon Aurnal di Desktop. |
+| 36 | Pasang pelengkap | Pasang pustaka yang belum ada. Selalu bertanya dulu. |
+| 37 | Cek alat | Lihat fitur mana yang aktif di komputer ini. |
+| 38 | Uji mandiri | Jalankan tes bawaan program. |
 
 </details>
 

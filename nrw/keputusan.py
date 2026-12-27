@@ -9,8 +9,8 @@ import json
 from pathlib import Path
 
 LOG = Path("02_LITERATURE_MAP") / "SCREENING_LOG.jsonl"
-TAHAP_MANUAL = {"manual", "gerbang_manual_r", "konflik_selesai", "teks_lengkap", "duplikat"}
-TAHAP_PENUH = {"teks_lengkap"}                            # dikeluarkan setelah teks lengkap dibaca
+TAHAP_MANUAL = {"manual", "gerbang_manual_r", "konflik_selesai", "teks_lengkap", "duplikat", "persempit", "persempit_penuh", "set"}
+TAHAP_PENUH = {"teks_lengkap", "persempit_penuh"}                            # dikeluarkan setelah teks lengkap dibaca
 _ISI: dict = {}
 
 
@@ -51,3 +51,15 @@ def basi(p: Path, sidik: str, dibuat: str) -> list[str]:
         if (e["kriteria"] != sidik) if e.get("kriteria") else (bool(dibuat) and str(e.get("waktu", "")) < dibuat):
             hasil.append(rid)
     return hasil
+
+
+def aktif(p: Path) -> set | None:
+    """ID studi yang sekarang ikut tinjauan. None = proyek belum punya keputusan screening, jadi semuanya dipakai."""
+    t = terbaru(p)
+    return {k for k, e in t.items() if e.get("keputusan") == "Y"} if t else None
+
+
+def berkas_aktif(p: Path, folder: Path) -> list[Path]:
+    """Berkas R<ID>.json milik studi aktif saja. Data studi yang dikeluarkan tetap tersimpan, hanya tidak dipakai."""
+    ikut = aktif(p)
+    return [f for f in sorted((Path(p) / folder).glob("R*.json")) if ikut is None or f.stem in ikut]

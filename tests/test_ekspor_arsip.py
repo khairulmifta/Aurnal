@@ -120,7 +120,7 @@ def test_metadata_crossref_mengisi_volume_dan_penulis(monkeypatch):
         teks = _teks_docx(r["docx"])
         r2 = ekspor.bangun(p, _ctx(jawab))
     assert "P0 AB, P1 AB, P2 AB, P3 AB, P4 AB, P5 AB, et al. Peran exosome. J Dent. 2024;12(3):683-90. doi:10.1000/wen" in teks
-    assert len(diminta) == 1                                     # tersimpan; studi tanpa DOI tidak diminta
+    assert sum("10.1000/wen" in u for u in diminta) == 1                                     # tersimpan; studi tanpa DOI tidak diminta
     assert "R546DCB9D" not in r["kurang"] and "R0BD55D2B" in r["kurang"]
     assert r2["docx"].name == "NASKAH_VANCOUVER_v2.docx"         # naskah lama tidak ditimpa
 

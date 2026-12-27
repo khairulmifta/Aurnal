@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 
 from nrw import docx_ringkas, ekstraksi, tabel_instrumen as T
+from nrw import keputusan
 
 KELUARAN = Path("05_OUTLINE") / "MATRIKS_SINTESIS.docx"
 HIJAU, KUNING = "C6EFCE", "FFEB9C"
@@ -33,7 +34,7 @@ def _warna_status(status: str) -> str | None:
 
 def _baca_ekstraksi(p: Path) -> list[dict]:
     hasil = []
-    for f in sorted((p / ekstraksi.FOLDER).glob("R*.json")):
+    for f in keputusan.berkas_aktif(p, ekstraksi.FOLDER):
         try:
             d = json.loads(f.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):

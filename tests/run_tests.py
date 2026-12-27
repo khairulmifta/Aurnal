@@ -285,7 +285,7 @@ def run_all(root: Path, live: bool = False) -> int:
         rec0 = mm0["RCAPT0001"]
         nama = (rec0.get("title") or "unduhan") + " (unduhan uji).pdf"  # judul sebagai nama berkas: dicocokkan otomatis
         shutil.copy2(mine, dl / nama)
-        c = make_ctx(work, project=proj, answers=["", "1"], opened=opened)          # isi PDF uji bukan artikel itu, jadi program bertanya
+        c = make_ctx(work, project=proj, answers=["", "1", "y"], opened=opened)     # isi PDF uji bukan artikel itu, jadi program bertanya lalu minta kepastian
         n = A.run_manual_queue(c, proj, only_id="RCAPT0001", limit=1, mode="1", folder=str(dl))
         assert n == 1 and opened and opened[0].startswith("http"), opened
         mm = {r["record_id"]: r for r in S.load_master(proj)}

@@ -9,10 +9,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from nrw import ekspor, ekstraksi, jalur_ai, narasi, rob, sintesis, tabel_instrumen, ui
+from nrw import ekstraksi, jalur_ai, narasi, naskah as NS, rob, sintesis, tabel_instrumen, ui
 
 MODE_C = 2                                        # AI online
-URUTAN = ("rob", "ekstraksi", "naskah")           # sama dengan urutan menu utama
+URUTAN = ("ekstraksi", "rob", "naskah")           # sama dengan urutan menu utama
 
 
 def ekstraksi_tertunda(p: Path) -> list:
@@ -41,6 +41,8 @@ def rencana(p: Path, katalog: dict) -> dict:
     tema = narasi.muat_tema(p)
     draf = narasi.muat_draf(p)
     ada_desain = {f.stem for f in (p / rob.KERJA).glob("R*.json")}
+    ada = set(narasi.muat_data(p))
+    draf = {k: v for k, v in draf.items() if not any(x not in ada for q in v for x in narasi.ID_STUDI.findall(q["teks"]))}      # draf yang menyebut studi keluar ditulis ulang
     return {"tanpa_teks": tanpa_teks(p), "desain": [u for u in rob.audit_desain(p) if rob.cari_teks(p, u["rid"])[0]],
             "rob": rob_tidak_lengkap(p, katalog),
             "rob_baru": [rid for rid, _, teks in ekstraksi._studi_y(p) if teks and rid not in ada_desain],
@@ -94,9 +96,12 @@ def _tanya_tema(s: "rob.Sesi", p: Path, ada_data_baru: bool) -> bool:
     """True bila tema yang ada tetap dipakai."""
     if not narasi.muat_tema(p):
         return False
-    bawaan = "2" if ada_data_baru else "1"
+    basi = narasi.tema_basi(p)
+    if basi:
+        s.cetak(ui.peringatan("Tema lama tidak sesuai lagi: " + "; ".join(basi) + "."))
+    bawaan = "2" if ada_data_baru or basi else "1"
     return s.pilih("Tema sudah ada. Apa yang dilakukan?", [
-        ("Pakai tema itu", "Hanya draf yang belum ada yang ditulis."),
+        ("Pakai tema itu", "Hanya draf yang belum ada, atau yang menyebut studi yang sudah keluar, yang ditulis."),
         ("Tentukan tema baru", "Disarankan bila ada studi yang baru diekstrak. Tema dan draf lama dicadangkan.")], bawaan) == 1
 
 
@@ -120,15 +125,16 @@ def _susun_tabel(s: "rob.Sesi", p: Path) -> None:
 
 def _ekspor(s: "rob.Sesi", ctx, p: Path) -> str:
     draf, tema = narasi.muat_draf(p), narasi.muat_tema(p)
+    ada = set(narasi.muat_data(p))
+    draf = {k: v for k, v in draf.items() if not any(r not in ada for x in v for r in narasi.ID_STUDI.findall(x["teks"]))}
     if not any(draf.get(t["judul"]) for t in tema):
         s.cetak(ui.peringatan("Naskah belum diekspor karena belum ada draf yang lolos pemeriksaan."))
         return ""
     s.cetak(ui.redup("  Mengambil metadata rujukan dari Crossref (hanya DOI yang dikirim)..."))
-    r = ekspor.bangun(p, ctx)
+    r = NS.bangun(p, ctx)
     s.cetak(ui.sukses(f"Naskah: {r['docx'].relative_to(p)}"))
     s.cetak(f"       {r['referensi']} rujukan, {r['sitasi_galat']} galat sitasi.")
-    for rid, kurang in r["kurang"].items():
-        s.cetak(ui.redup(f"       {rid}: lengkapi {', '.join(kurang)} dari PDF"))
+    laporkan(s.cetak, r)
     return str(r["docx"])
 
 
@@ -194,7 +200,8 @@ def jalankan(ctx, p: Path, wb_dir: Path, tahap: tuple[str, ...] = URUTAN, jalur:
             else:
                 t2 = narasi.tugas_draf(p, narasi.muat_tema(p), data, True) if lanjut else narasi.tugas_naskah(p, data)
                 if t2:
-                    jalur_ai.kerjakan(s, t2, jalur, 2 if tugas else 1, True, unduhan)
+                    jalur_ai.kerjakan(s, t2, jalur, 2 if tugas else 1, False, unduhan)
+            tahap_bagian(s, p, jalur, 3, unduhan)
             kepala()
             ringkas["naskah"] = _ekspor(s, ctx, p)
     except (rob.KeluarRob, KeyboardInterrupt):
@@ -204,6 +211,43 @@ def jalankan(ctx, p: Path, wb_dir: Path, tahap: tuple[str, ...] = URUTAN, jalur:
         return ringkas
     _penutup(s, p, ringkas)
     return ringkas
+
+
+def laporkan(cetak, r: dict) -> None:
+    """Yang masih harus dikerjakan penulis pada naskah yang baru dibuat."""
+    if r.get("belum"):
+        cetak(ui.peringatan("Belum terisi: " + ", ".join(dict.fromkeys(r["belum"])) + "."))
+    if r.get("dilewati"):
+        cetak(ui.peringatan(f"{len(r['dilewati'])} paragraf lama tidak dipakai karena menyebut studi yang sudah keluar. Jalankan Lanjutkan otomatis supaya tema dan tulisannya diperbarui."))
+    if r.get("kurang"):
+        cetak(ui.redup(f"  {len(r['kurang'])} rujukan belum lengkap: " + "; ".join(f"{k} ({', '.join(v)})" for k, v in list(r["kurang"].items())[:6])))
+    if r.get("singkatan"):
+        cetak(ui.redup(f"  {len(r['singkatan'])} singkatan belum punya kepanjangan. Isi di 05_OUTLINE/SINGKATAN.csv, lalu ekspor lagi: {', '.join(r['singkatan'][:15])}"))
+
+
+def tahap_bagian(s: "rob.Sesi", p: Path, jalur: str | None, putaran: int, unduhan) -> None:
+    """Abstrak, pendahuluan, keterbatasan, dan kesimpulan ditulis terakhir karena isinya mengikuti pembahasan."""
+    b = NS.baca_bagian(p)
+    if b and b.get("dasar") == narasi.sidik_dasar(p):
+        s.cetak(ui.sukses("Abstrak, pendahuluan, dan kesimpulan sudah sesuai dengan data. Dilewati."))
+        return
+    if not any(narasi.muat_draf(p).values()):
+        return
+    t = NS.tugas_bagian(p)
+    if jalur in (jalur_ai.PAKET, jalur_ai.FOLDER):
+        jalur_ai.kerjakan(s, t, jalur, putaran, True, unduhan)
+        return
+
+    def baca(raw):
+        o, galat = jalur_ai.objek_json(raw)
+        if not o:
+            return {}, [galat or "JSON tidak terbaca"], False, []
+        hasil, m, _ = t[0].baca(o[0])
+        return hasil or {}, m, not m, []
+    prompt = "\n\n".join([f"Kode tugas: {t[0].tag}", *(a for _, a in t[0].arahan), *t[0].bahan.values()])
+    hasil, m = jalur_ai.putaran_satu(s, t[0].tag, prompt, baca, "abstrak, pendahuluan, dan kesimpulan")
+    if hasil and not m:
+        t[0].simpan(hasil)
 
 
 def _penutup(s: "rob.Sesi", p: Path, ringkas: dict) -> None:
@@ -217,5 +261,5 @@ def _penutup(s: "rob.Sesi", p: Path, ringkas: dict) -> None:
         s.cetak(ui.arahan("Langkah Anda berikutnya", [
             "Baca naskahnya, cek setiap klaim ke PDF, lalu tulis ulang dengan kata Anda sendiri.",
             "Lengkapi bagian yang bertanda [LENGKAPI ...].",
-            "Tulis Pendahuluan, Metode, dan Kesimpulan. Bagian itu tidak dibuat program.",
+            "Isi yang berwarna kuning: identitas, penilai, registrasi, dan nama AI yang dipakai.",
             "Jalankan menu Cek sitasi pada naskah yang sudah Anda sunting."]))

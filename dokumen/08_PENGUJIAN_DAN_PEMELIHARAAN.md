@@ -9,16 +9,15 @@ py tests\run_tests.py
 
 `run_tests.py` juga tersedia di menu Uji mandiri dan tidak memerlukan pytest. Jalankan dari dalam folder sistem.
 
-### Hasil terakhir: Aurnal 1.1.0, 26 Desember 2026
+### Hasil terakhir: Aurnal 1.2.0, 27 Desember 2026
 
 | Uji | Lingkungan | Hasil |
 |---|---|---|
-| `pytest tests` | Shell Linux di PC pengguna, Python 3.10 dengan PyMuPDF | 162 lulus |
+| `pytest tests` | Shell Linux di PC pengguna, Python 3.10 dengan PyMuPDF | 184 lulus |
 | `run_tests.py` | Sama | 23 lulus |
-| Menu utama, screening, unduh manual, risiko bias, tabel, kemiripan, PRISMA | Salinan proyek nyata (14.340 hasil, 119 studi lolos) | Berjalan tanpa galat |
-| Pengenalan PDF dari isi | 85 PDF nyata, hanya dibaca | 79 dikenali, 2 ditanyakan, 3 pasangan salah ditemukan |
+| Cek PDF tertukar, duplikat, persempit, tabel, risiko bias, ekspor naskah | Salinan proyek nyata (119 studi lolos) | 3 pasangan salah diperbaiki, 119 menjadi 32 studi, naskah jadi tanpa galat sitasi |
 
-Versi 1.1.0 belum dijalankan dengan Python Windows. Berkas `.bat` tidak berubah sejak 1.0.0.
+Belum diuji: Python Windows, pemantauan folder Unduhan, pembagian ke beberapa sesi AI, dan pencarian metadata lewat internet.
 
 ## Pelajaran terpenting
 

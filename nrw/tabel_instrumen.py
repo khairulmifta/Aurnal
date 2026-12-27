@@ -13,7 +13,7 @@ import time
 from collections import defaultdict
 from pathlib import Path
 
-from nrw import berkas, docx_ringkas, gambar, rob
+from nrw import berkas, docx_ringkas, gambar, keputusan, rob
 
 KERJA = Path("04_EXTRACTION") / "RISIKO_BIAS"
 BERKAS_RID = re.compile(r"^R[0-9A-Fa-f]+\.json$")
@@ -39,13 +39,13 @@ _PETA = {
 # AMSTAR 2 menilai KEPERCAYAAN pada review: tinggi = baik, rendah = buruk. Kebalikan dari alat risiko bias.
 _PETA_AMSTAR = {"high": HIJAU, "tinggi": HIJAU, "moderate": KUNING, "sedang": KUNING, "low": MERAH, "rendah": MERAH,
                 "critically low": MERAH, "sangat rendah": MERAH, "kritis rendah": MERAH}
-_PETA_MUTU = {"baik": HIJAU, "sedang": KUNING, "sebagian": KUNING, "kurang": MERAH, "unclear": ABU, "na": ABU, "tidak berlaku": ABU}
+_PETA_MUTU = {"baik": HIJAU, "sedang": KUNING, "sebagian": KUNING, "kurang": MERAH, "memadai": HIJAU, "sebagian memadai": KUNING, "kurang memadai": KUNING, "tidak memadai": MERAH, "yes": HIJAU, "partly": KUNING, "partially": KUNING, "no": MERAH, "ada": HIJAU, "unclear": ABU, "na": ABU, "tidak berlaku": ABU}
 
 
 def warna_untuk(teks: str, alat: str = "", keseluruhan: bool = False) -> str | None:
     s = re.sub(r"\s+risk(?: of bias)?$", "", str(teks).strip().lower())
-    if alat == "SANRA" and not keseluruhan:                        # skor per item: 2 baik, 1 sebagian, 0 kurang
-        return {"2": HIJAU, "1": KUNING, "0": MERAH}.get(s)
+    if alat in ("SANRA", "QUIN") and not keseluruhan:                        # skor per item: 2 baik, 1 sebagian, 0 kurang
+        return {"2": HIJAU, "1": KUNING, "0": MERAH}.get(s, ABU if alat == "QUIN" and s in ("na", "tidak berlaku") else None)
     if alat == "AMSTAR 2" and keseluruhan:
         return _PETA_AMSTAR.get(s)
     return _PETA.get(s) or _PETA_MUTU.get(s)
@@ -53,8 +53,7 @@ def warna_untuk(teks: str, alat: str = "", keseluruhan: bool = False) -> str | N
 
 def _baca_studi(p: Path) -> list[dict]:
     hasil = []
-    folder = p / KERJA
-    for f in sorted(folder.glob("R*.json")):
+    for f in keputusan.berkas_aktif(p, KERJA):
         if not BERKAS_RID.match(f.name):
             continue
         try:
@@ -73,7 +72,7 @@ def _label_studi(d: dict) -> str:
     s = str(d.get("studi") or d.get("record_id", "")).strip()
     m = re.search(r"\((\d{4})\)", s)
     depan = s.split("(")[0].strip().rstrip(",").strip()
-    nama = berkas.marga(depan)
+    nama = berkas.marga(depan) if len(depan.replace("et al.", "").split(",")[0].split()) <= 7 else ""      # lebih dari itu biasanya judul, bukan nama orang
     if not nama:                                     # metadata tanpa penulis: pakai awal judulnya
         nama = " ".join(str(d.get("judul") or d.get("record_id", "")).split()[:4])
     if "," in depan or "et al" in depan:
@@ -81,7 +80,7 @@ def _label_studi(d: dict) -> str:
     return f"{nama} ({m.group(1)})" if m else (nama or str(d.get("record_id", "")))
 
 
-LEGENDA = {"SANRA": "+ skor 2; \u2013 skor 1; \u00d7 skor 0", "AMSTAR 2": "+ ya; \u2013 sebagian ya; \u00d7 tidak; ? tidak berlaku",
+LEGENDA = {"QUIN": "+ skor 2; \u2013 skor 1; \u00d7 skor 0; ? tidak berlaku", "SANRA": "+ skor 2; \u2013 skor 1; \u00d7 skor 0", "AMSTAR 2": "+ ya; \u2013 sebagian ya; \u00d7 tidak; ? tidak berlaku",
            "RoB 2": "+ rendah; \u2013 ada kekhawatiran; \u00d7 tinggi; ? tidak ada informasi", "ROBINS-I": "+ rendah; \u2013 sedang; \u00d7 serius atau kritis; ? tidak ada informasi",
            "Daftar mutu kustom": "+ ya; \u2013 sebagian; \u00d7 tidak; ? tidak jelas atau tidak berlaku", "Daftar mutu umum": "+ ya; \u2013 sebagian; \u00d7 tidak; ? tidak jelas atau tidak berlaku"}
 NAMA_ALAT = rob.NAMA_ALAT

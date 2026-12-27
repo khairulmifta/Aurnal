@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from nrw import docx_ringkas, ekstraksi
+from nrw import docx_ringkas, ekstraksi, keputusan
 from nrw.common import JENIS, jenis_review
 
 KELUARAN = Path("09_NASKAH") / "KERANGKA_NASKAH.docx"
@@ -24,7 +24,7 @@ HEADERS_TABEL = ["Penulis, tahun", "Model studi", "Sampel (n)", "Intervensi (dos
 
 def _muat_ekstraksi(p: Path) -> list[dict]:
     hasil = []
-    for f in sorted((p / ekstraksi.FOLDER).glob("R*.json")):
+    for f in keputusan.berkas_aktif(p, ekstraksi.FOLDER):
         try:
             hasil.append(json.loads(f.read_text(encoding="utf-8")))
         except (OSError, json.JSONDecodeError):

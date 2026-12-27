@@ -1,4 +1,4 @@
-AURNAL 1.1.0
+AURNAL 1.2.0
 Cara memasang di laptop ini
 
 1. Bila berkasnya masih ZIP: klik kanan ZIP, pilih Extract All, lalu pilih folder tujuan.

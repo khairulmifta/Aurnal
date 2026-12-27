@@ -11,6 +11,7 @@ import json
 import os
 import re
 import shutil
+import tempfile
 import time
 import urllib.parse
 import urllib.robotparser
@@ -325,6 +326,12 @@ def _folder_unduhan(ctx: Ctx, p: Path) -> Path:
     return Path(f) if f and Path(f).is_dir() else folder_unduhan()
 
 
+def folder_pantau(unduhan: Path, kotak: Path) -> list[Path]:
+    """Folder yang diperiksa: pilihan pengguna, folder Unduhan bawaan Windows, dan folder taruh PDF di proyek."""
+    from .jalur_ai import folder_unduhan
+    return list(dict.fromkeys([unduhan, folder_unduhan(), kotak]))
+
+
 def _adopt_pdf(ctx: Ctx, project: Path, rec: dict, pdf: Path) -> tuple[str, str, str]:
     """Salin PDF ke folder proyek dengan nama studi. Berkas asli tidak diubah atau dipindah."""
     try:
@@ -341,7 +348,7 @@ def _adopt_pdf(ctx: Ctx, project: Path, rec: dict, pdf: Path) -> tuple[str, str,
     return "downloaded", rec["pdf_path"], ""
 
 
-def periksa_folder(ctx: Ctx, p: Path, folder: list[Path], antrean: list[dict], tanya: bool = True) -> dict:
+def periksa_folder(ctx: Ctx, p: Path, folder: list[Path], antrean: list[dict], tanya: bool = True, berkas_langsung=None) -> dict:
     """Cocokkan semua PDF di folder dengan studi yang belum punya PDF, memakai isi halaman pertamanya.
     Kembalikan {"masuk": [(rid, nama)], "ganda": [...], "lain": n}. PDF yang sudah pernah diperiksa dan bukan milik studi mana pun dilewati."""
     from .common import sha256_file as sha
@@ -349,17 +356,28 @@ def periksa_folder(ctx: Ctx, p: Path, folder: list[Path], antrean: list[dict], t
     milik = {sha(f, 1 << 20): rid for rid, f in berkas.indeks_pdf(p).items() if f.exists()}
     sisa, log = {r["record_id"]: r for r in antrean}, []
     hasil: dict = {"masuk": [], "ganda": [], "lain": 0}
-    semua = sorted({f.resolve() for d in folder if d.is_dir() for f in d.glob("*.pdf")}, key=lambda f: -f.stat().st_mtime)
+    semua = sorted({f.resolve() for d in folder if d.is_dir() for f in d.glob("*.pdf")} | {Path(f).resolve() for f in (berkas_langsung or [])}, key=lambda f: -f.stat().st_mtime)
+    langsung = {Path(f).resolve() for f in (berkas_langsung or [])}
+    per_id = {r["record_id"]: r for r in S.load_master(p)}
     ragu = []
     for f in semua:
         try:
+            if not _utuh(f):                                     # masih diunduh browser; jangan pernah dicap "bukan milik siapa pun"
+                continue
             tanda = sha(f, 1 << 20)
         except OSError:
             continue
         if tanda in milik:
-            hasil["ganda"].append((milik[tanda], f.name))
+            pindah = _salah_milik(per_id.get(milik[tanda]), berkas.halaman_awal(f), sisa) if sisa else None
+            if not pindah:
+                hasil["ganda"].append((milik[tanda], f.name))
+                continue
+            ctx.say(ui.peringatan(f"{f.name} selama ini terpasang ke studi lain: {per_id[milik[tanda]]['title'][:70]}"))
+            ctx.say(ui.info(f"Isinya adalah: {pindah['title'][:80]}. Pasangannya diperbaiki."))
+            lepaskan(ctx, p, per_id[milik[tanda]])
+            _terima(ctx, p, pindah, f, "pasangan diperbaiki dari isi PDF", hasil, sisa, log, milik, tanda)
             continue
-        if tanda in sudah or not sisa:
+        if (tanda in sudah and f not in langsung) or not sisa:
             continue
         teks = berkas.halaman_awal(f)
         calon = berkas.kenali(teks, list(sisa.values()))
@@ -393,6 +411,11 @@ def periksa_folder(ctx: Ctx, p: Path, folder: list[Path], antrean: list[dict], t
             buka(f)
             j = ctx.ask("Nomor studinya (Enter = bukan salah satunya): ").strip()
         if j.isdigit() and 1 <= int(j) <= len(pilihan):
+            isi = berkas.halaman_awal(f)
+            if len(isi) > 400 and berkas.skor_isi(isi, pilihan[int(j) - 1]) < 0.35:
+                ctx.say(ui.peringatan("Judul studi itu tidak ditemukan di halaman pertama PDF. Isi PDF: " + " ".join(isi.split())[:160]))
+                if ctx.ask("Tetap pasangkan? [y/n] (Enter = n): ").strip().lower() != "y":
+                    continue
             _terima(ctx, p, pilihan[int(j) - 1], f, "dipilih pengguna", hasil, sisa, log, milik, tanda)
         else:
             sudah.add(tanda)
@@ -400,6 +423,37 @@ def periksa_folder(ctx: Ctx, p: Path, folder: list[Path], antrean: list[dict], t
         proses.simpan(p, pdf_bukan=sorted(sudah)[-3000:])
         tambah_csv(ctx, p / "03_SOURCES" / "MANUAL_ACCESS_LOG.csv", MANUAL_LOG_FIELDS, log)
     return hasil
+
+
+def _utuh(f: Path) -> bool:
+    """PDF selesai diunduh: ada kepala dan penutupnya."""
+    with open(f, "rb") as h:
+        kepala = h.read(1024)
+        h.seek(max(0, f.stat().st_size - 4096))
+        return b"%PDF-" in kepala and b"%%EOF" in h.read()
+
+
+def _salah_milik(pemilik: dict | None, teks: str, sisa: dict) -> dict | None:
+    """Studi yang sebenarnya memiliki PDF ini, bila pasangan yang tercatat jelas keliru."""
+    if len(teks) < 400 or not pemilik or berkas.skor_isi(teks, pemilik) >= 0.6:
+        return None
+    return berkas.yakin(berkas.kenali(teks, list(sisa.values())))
+
+
+def lepaskan(ctx: Ctx, p: Path, r: dict) -> None:
+    """Lepaskan PDF dari studi. PDF, teks, penilaian, dan ekstraksinya dipindah ke arsip, tidak dihapus."""
+    arsip = p / berkas.ARSIP_PDF
+    arsip.mkdir(parents=True, exist_ok=True)
+    rid, f = r["record_id"], berkas.indeks_pdf(p).get(r["record_id"])
+    for x in (f, berkas.cari_teks_file(p, rid)):
+        if x and x.exists():
+            shutil.move(str(x), str(ctx.unique_path(arsip / x.name)))
+    for d in ("DATA_EKSTRAKSI", "RISIKO_BIAS"):                  # penilaian dan data dari PDF yang salah tidak boleh dipakai
+        x = p / "04_EXTRACTION" / d / f"{rid}.json"
+        if x.exists():
+            (x.parent / "cadangan").mkdir(exist_ok=True)
+            shutil.move(str(x), str(ctx.unique_path(x.parent / "cadangan" / x.name)))
+    catat_status(ctx, p, rid, "SALAH_ARTIKEL", "PDF sebelumnya milik artikel lain", "program")
 
 
 def _terima(ctx, p, rec, f, cara, hasil, sisa, log, milik, tanda) -> None:
@@ -441,12 +495,15 @@ def daftar_belum(ctx: Ctx, p: Path, rows: list[dict], maks: int = 0) -> None:
 
 
 def run_manual_queue(ctx: Ctx, project: Path, only_id: Optional[str] = None, limit: int = 0, mode: Optional[str] = None, folder: Optional[str] = None) -> int:
-    """PDF yang harus diambil lewat browser. Mengembalikan jumlah studi yang masih belum punya PDF saat menu dibuka."""
+    """PDF yang harus diambil lewat browser. Pasangan yang keliru diperiksa lebih dulu. Mengembalikan jumlah studi yang masih belum punya PDF saat menu dibuka."""
     p = Path(project)
     _simpan_master(ctx, p, [])
     kotak = p / berkas.KOTAK
     if not ctx.dry_run:
         kotak.mkdir(parents=True, exist_ok=True)
+    if mode is None and not only_id and pasangan_salah(p):
+        ctx.say(ui.peringatan("Ada PDF yang tidak cocok dengan judul studinya. Perbaiki dulu supaya unduhan berikutnya dikenali."))
+        periksa_pasangan(ctx, p)
     awal = None
     while True:
         rows = [r for r in belum_punya(p) if not only_id or r["record_id"] == only_id]
@@ -477,7 +534,7 @@ def run_manual_queue(ctx: Ctx, project: Path, only_id: Optional[str] = None, lim
             return awal
         batas = limit or None
         if j == "1":
-            _satu_per_satu(ctx, p, aktif[:batas], [unduhan, kotak])
+            _satu_per_satu(ctx, p, aktif[:batas], folder_pantau(unduhan, kotak))
         elif j == "2":
             for i in range(0, len(aktif[:batas]), 10):
                 g = aktif[:batas][i:i + 10]
@@ -486,11 +543,11 @@ def run_manual_queue(ctx: Ctx, project: Path, only_id: Optional[str] = None, lim
                     if r["url"]:
                         ctx.open_url(r["url"])
                 k = ctx.ask(f"\nUnduh {len(g)} PDF di atas, lalu tekan Enter (q = berhenti): ").strip().lower()
-                periksa_folder(ctx, p, [unduhan, kotak], belum_punya(p))
+                periksa_folder(ctx, p, folder_pantau(unduhan, kotak), belum_punya(p))
                 if k == "q":
                     break
         elif j == "3":
-            r = periksa_folder(ctx, p, [unduhan, kotak], rows)
+            r = periksa_folder(ctx, p, folder_pantau(unduhan, kotak), rows)
             ctx.say(ui.info(f"{len(r['masuk'])} PDF baru dipasangkan, {len(r['ganda'])} sudah pernah masuk, {r['lain']} bukan milik studi yang belum punya PDF."))
         elif j == "4":
             daftar_belum(ctx, p, rows)
@@ -521,24 +578,103 @@ def run_manual_queue(ctx: Ctx, project: Path, only_id: Optional[str] = None, lim
             return awal
 
 
+def _alamat_pdf(teks: str) -> Path | None:
+    """Alamat berkas yang diketik atau diseret ke jendela, dengan atau tanpa tanda kutip."""
+    f = Path(teks.strip().strip('"\'& ').strip())
+    return f if teks.strip() and f.suffix.lower() == ".pdf" and f.is_file() else None
+
+
+def _tunggu(ctx: Ctx, tanya: str, folder: list[Path]) -> str:
+    """Tunggu ketikan sambil memantau folder. PDF baru yang selesai diunduh langsung diperiksa tanpa menekan Enter."""
+    from .rob import _ketikan_siap
+    if ctx.input_fn is not input or os.name != "nt":
+        return ctx.ask(tanya).strip()
+
+    def isi():
+        return {(str(f), f.stat().st_size) for d in folder if d.is_dir() for f in d.glob("*.pdf") if f.stat().st_size}
+    ctx.print_fn(tanya, end="", flush=True)
+    awal, lihat, buf = isi(), None, []
+    while True:
+        k = _ketikan_siap(buf)
+        if k is not None:
+            return k
+        time.sleep(0.4)
+        try:
+            kini = isi()
+        except OSError:
+            continue
+        if kini - awal and kini == lihat and not buf:            # berkas baru dan ukurannya sudah tetap
+            ctx.say("")
+            return ""
+        lihat = kini
+
+
 def _satu_per_satu(ctx: Ctx, p: Path, rows: list[dict], folder: list[Path]) -> None:
-    ctx.say(ui.tombol([("Enter", "sudah diunduh, periksa"), ("a", "tidak bisa, isi alasannya"), ("s", "lewati"), ("q", "berhenti, sisanya bisa dilanjutkan")]))
-    for i, r in enumerate(rows, 1):
-        ctx.say(ui.entri(i, len(rows), r["title"], f"{r['url'] or '(tidak ada alamat)'} | {r['keterangan']}"))
-        if r["url"]:
-            ctx.open_url(r["url"])
-        while True:
-            j = ctx.ask("Selesaikan di browser, lalu tekan Enter: ").strip().lower()
-            if j == "q":
+    """Antrean yang bisa maju, mundur, dan ditunda. Folder dipantau terus; PDF milik studi lain di antrean juga diterima."""
+    ctx.say(ui.redup("  Folder yang dipantau: " + "  |  ".join(str(d) for d in folder)))
+    ctx.say(ui.tombol([("Enter", "periksa sekarang"), ("k", "kembali ke studi sebelumnya"), ("t", "tunda, situsnya lambat"), ("a", "tidak bisa, isi alasannya"), ("s", "lewati"), ("q", "berhenti")]))
+    ctx.say(ui.redup("  PDF tersimpan di tempat lain? Seret berkasnya ke jendela ini, lalu tekan Enter."))
+    i, tunda, dibuka = 0, [], set()
+    while i < len(rows) or tunda:
+        if i >= len(rows):
+            ada = berkas.indeks_pdf(p)
+            tunda = [r for r in tunda if r["record_id"] not in ada]
+            if not tunda or ctx.ask(f"\n{len(tunda)} studi ditunda. Buka lagi sekarang? [y/n] (Enter = y): ").strip().lower() == "n":
                 return
-            if j == "a":
+            rows, tunda, i = tunda, [], 0
+            dibuka.clear()
+        r = rows[i]
+        if r["record_id"] in berkas.indeks_pdf(p):
+            i += 1
+            continue
+        ctx.say(ui.entri(i + 1, len(rows), r["title"], f"{r['url'] or '(tidak ada alamat)'} | {r['keterangan']}" + (f" | {len(tunda)} ditunda" if tunda else "")))
+        if r["url"] and r["record_id"] not in dibuka:
+            ctx.open_url(r["url"])
+            dibuka.add(r["record_id"])
+        while True:
+            j = _tunggu(ctx, "Unduh di browser. Program memantau sendiri: ", folder)
+            k = j.lower()
+            if k == "q":
+                return
+            if k == "k":
+                i = max(0, i - 1)
+                while i and rows[i]["record_id"] in berkas.indeks_pdf(p):
+                    i -= 1
+                break
+            if k == "t":
+                catat_status(ctx, p, r["record_id"], "NANTI", "Ditunda, situsnya lambat", "Anda")
+                tunda.append(r)
+            if k == "a":
                 _tanya_alasan(ctx, p, r)
-            if j in ("a", "s"):
+            if k in ("a", "s", "t"):
+                i += 1
                 break
-            masuk = [x for x, _ in periksa_folder(ctx, p, folder, belum_punya(p) or rows)["masuk"]]
-            if r["record_id"] in masuk or r["record_id"] in berkas.indeks_pdf(p):
+            pdf = _alamat_pdf(j)
+            if j and not pdf:
+                ctx.say(ui.peringatan("Tombol tidak dikenal, atau berkas PDF itu tidak ditemukan."))
+                continue
+            h = periksa_folder(ctx, p, folder, belum_punya(p) or rows, berkas_langsung=[pdf] if pdf else None)
+            if r["record_id"] in {x for x, _ in h["masuk"]} or r["record_id"] in berkas.indeks_pdf(p):
+                i += 1
                 break
-            ctx.say(ui.peringatan("PDF studi ini belum terlihat. Tekan Enter untuk memeriksa lagi, a untuk mengisi alasan, atau s untuk melewati."))
+            if pdf and ctx.ask(f"Program tidak mengenali {pdf.name} sebagai studi ini. Pasangkan ke studi ini? [y/n] (Enter = n): ").strip().lower() == "y":
+                _adopt_pdf(ctx, p, r, pdf)
+                i += 1
+                break
+            _jelaskan(ctx, p, folder, h)
+
+
+def _jelaskan(ctx: Ctx, p: Path, folder: list[Path], h: dict) -> None:
+    """Kenapa PDF yang baru diunduh belum diterima. Tidak pernah diam."""
+    judul = {r["record_id"]: r["title"] for r in S.load_master(p)}
+    baru = sorted((f for d in folder if d.is_dir() for f in d.glob("*.pdf")), key=lambda f: -f.stat().st_mtime)[:3]
+    ctx.say(ui.peringatan("PDF studi ini belum terlihat."))
+    ganda = {n: rid for rid, n in h["ganda"]}
+    for f in baru:
+        ket = f"sudah terpasang ke: {judul.get(ganda[f.name], '')[:60]}" if f.name in ganda else "masih diunduh" if not _utuh(f) else "isinya bukan studi yang sedang dicari"
+        ctx.say(ui.redup(f"       {f.name[:60]}: {ket}"))
+    if not baru:
+        ctx.say(ui.redup("       Tidak ada PDF di folder yang dipantau. Ganti foldernya lewat menu ini, atau seret berkasnya ke sini."))
 
 
 # ------------------------------------------------------------ memeriksa pasangan yang sudah ada
@@ -546,9 +682,13 @@ def pasangan_salah(p: Path) -> list[tuple[dict, Path, dict | None]]:
     """[(studi, PDF, studi sebenarnya atau None)] untuk PDF yang isinya jelas bukan artikel studi itu."""
     y = set(studi_lolos(p))
     lolos = [r for r in S.load_master(p) if r["record_id"] in y]
-    per, hasil = {r["record_id"]: r for r in lolos}, []
+    per, hasil, benar_kata_pengguna = {r["record_id"]: r for r in lolos}, [], set(proses.ambil(p, "pasangan_benar", []))
     for rid, f in berkas.indeks_pdf(p).items():
-        teks = berkas.halaman_awal(f, 3) if rid in per else ""
+        if rid not in per or rid in benar_kata_pengguna:
+            continue
+        teks = berkas.halaman_awal(f, 3)
+        if len(teks) < 400 and (t := berkas.cari_teks_file(p, rid)):         # PDF pindai: pakai hasil OCR-nya
+            teks = t.read_text(encoding="utf-8", errors="replace")[:8000]
         if len(teks) < 400 or berkas.skor_isi(teks, per[rid]) >= 0.6:       # PDF pindai tidak bisa dinilai dari teksnya
             continue
         benar = berkas.yakin(berkas.kenali(teks, [r for r in lolos if r["record_id"] != rid]))
@@ -564,26 +704,25 @@ def periksa_pasangan(ctx: Ctx, p: Path) -> int:
     if not salah:
         ctx.say(ui.sukses("Semua PDF yang bisa dibaca cocok dengan studinya."))
         return 0
-    n = 0
+    pilih = []
     for i, (r, f, benar) in enumerate(salah, 1):
         ctx.say(ui.entri(i, len(salah), r["title"], f"PDF-nya: {f.name}"))
         ctx.say(f"  Isi PDF sebenarnya: {ui.warnai(benar['title'], 'bold', 'kuning')}" if benar else "  Isi PDF bukan artikel ini, dan bukan milik studi lain yang lolos.")
-        if ctx.ask("Perbaiki? [y/n] (Enter = y): ").strip().lower() == "n":
+        j = ctx.ask("[Enter] perbaiki, [l] lepaskan saja, [b] pasangan ini memang benar, [s] lewati: ").strip().lower()
+        if j == "b":
+            proses.simpan(p, pasangan_benar=sorted({*proses.ambil(p, "pasangan_benar", []), r["record_id"]}))
             continue
-        if benar and benar["record_id"] not in berkas.indeks_pdf(p):
-            _adopt_pdf(ctx, p, benar, f)
-        arsip = p / berkas.ARSIP_PDF
-        arsip.mkdir(parents=True, exist_ok=True)
-        for x in (f, berkas.cari_teks_file(p, r["record_id"])):
-            if x and x.exists():
-                shutil.move(str(x), str(ctx.unique_path(arsip / x.name)))
-        for d in ("DATA_EKSTRAKSI", "RISIKO_BIAS"):                  # penilaian dan data dari PDF yang salah tidak boleh dipakai
-            x = p / "04_EXTRACTION" / d / f"{r['record_id']}.json"
-            if x.exists():
-                (x.parent / "cadangan").mkdir(exist_ok=True)
-                shutil.move(str(x), str(ctx.unique_path(x.parent / "cadangan" / x.name)))
-        catat_status(ctx, p, r["record_id"], "SALAH_ARTIKEL", "PDF sebelumnya milik artikel lain", "program")
-        n += 1
+        if j in ("s", "n"):
+            continue
+        pilih.append((r, f, benar if j != "l" else None))
+    with tempfile.TemporaryDirectory() as tmp:                     # semua dilepas dulu, baru dipasang, supaya yang tertukar dua arah juga benar
+        salinan = [Path(shutil.copy2(f, Path(tmp) / f"{r['record_id']}.pdf")) for r, f, _ in pilih]
+        for r, _, _ in pilih:
+            lepaskan(ctx, p, r)
+        for (_, _, benar), s in zip(pilih, salinan):
+            if benar and benar["record_id"] not in berkas.indeks_pdf(p):
+                _adopt_pdf(ctx, p, benar, s)
+    n = len(pilih)
     _simpan_master(ctx, p, [])
     ctx.say(ui.sukses(f"{n} pasangan diperbaiki. Berkas lamanya ada di {berkas.ARSIP_PDF}."))
     proses.catat(ctx, p, "Unduh PDF", "Pasangan PDF diperiksa", f"{n} dari {len(salah)} diperbaiki")

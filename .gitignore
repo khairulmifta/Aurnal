@@ -20,6 +20,8 @@
 
 # Milik komputer ini
 /config/lokal.json
+/config/identitas.json
+/config/logo_sampul.*
 /config/terjemahan_cache.json
 __pycache__/
 *.pyc

@@ -15,7 +15,7 @@ import shutil
 import time
 from pathlib import Path
 
-from nrw import docx_ringkas, ekstraksi, rob, ui
+from nrw import docx_ringkas, ekstraksi, keputusan, rob, ui
 
 FOLDER = Path("09_NASKAH")
 TEMA_F = FOLDER / "TEMA.json"
@@ -31,7 +31,7 @@ SISTEM = ("Anda membantu penulis tinjauan literatur (review). Jawab HANYA dengan
 def muat_data(p: Path) -> dict[str, dict]:
     """ID studi -> {penulis_tahun, baris}. Hanya studi yang sudah punya baris ekstraksi."""
     hasil = {}
-    for f in sorted((p / ekstraksi.FOLDER).glob("R*.json")):
+    for f in keputusan.berkas_aktif(p, ekstraksi.FOLDER):
         try:
             d = json.loads(f.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
@@ -108,10 +108,27 @@ def _cadangkan(f: Path) -> None:
         shutil.copy2(f, dst / f"{f.stem}_{time.strftime('%Y%m%d_%H%M%S')}{f.suffix}")
 
 
+def sidik_dasar(p: Path) -> str:
+    """Penanda isi data ekstraksi yang aktif. Berubah bila studi masuk, keluar, atau datanya diperbaiki."""
+    import hashlib
+    return hashlib.sha256("".join(f.stem + json.dumps(json.loads(f.read_text(encoding="utf-8")).get("baris"), sort_keys=True, ensure_ascii=False) for f in keputusan.berkas_aktif(p, ekstraksi.FOLDER)).encode("utf-8")).hexdigest()[:12]
+
+
+def tema_basi(p: Path) -> list[str]:
+    """Kenapa tema atau draf yang tersimpan perlu diperbarui. Kosong = masih sesuai."""
+    f = p / TEMA_F
+    if not f.exists():
+        return []
+    d, ada = json.loads(f.read_text(encoding="utf-8")), set(muat_data(p))
+    hilang = {r for paras in muat_draf(p).values() for x in paras for r in ID_STUDI.findall(x["teks"]) if r not in ada}
+    s = [f"draf menyebut {len(hilang)} studi yang sudah tidak ikut"] if hilang else []
+    return s + (["data ekstraksi berubah setelah tema dibuat"] if not s and d.get("dasar") and d["dasar"] != sidik_dasar(p) else [])
+
+
 def simpan_tema(p: Path, tema: list[dict]) -> Path:
     (p / FOLDER).mkdir(parents=True, exist_ok=True)
     _cadangkan(p / TEMA_F)
-    (p / TEMA_F).write_text(json.dumps({"tema": tema}, ensure_ascii=False, indent=1), encoding="utf-8")
+    (p / TEMA_F).write_text(json.dumps({"tema": tema, "dasar": sidik_dasar(p)}, ensure_ascii=False, indent=1), encoding="utf-8")
     return p / TEMA_F
 
 
@@ -138,7 +155,7 @@ def _angka_ada(angka: str, sumber: str) -> bool:
 # Aturan gaya dari PANDUAN_GAYA_BAHASA.md (bagian 2-7) dan dari kekurangan yang terlihat pada draf nyata pertama.
 GAYA_ATURAN = (
     "Gaya: kalimat rata-rata 12 sampai 16 kata, maksimal dua klausa. "
-    "Paragraf sekitar 60 sampai 90 kata; satu kalimat data diikuti satu kalimat tafsir yang menyebut batasnya. "
+    "Paragraf sekitar 90 sampai 140 kata, seperti jurnal acuan; satu kalimat data diikuti satu kalimat tafsir yang menyebut batasnya. "
     "Jangan membuka paragraf berulang dengan 'Pada' atau 'Bukti'; mulai dari gagasan. "
     "Jangan merujuk nomor tabel atau gambar; tabel dirujuk penulis saat menyunting. "
     "Jangan memakai tanda pisah panjang, tanda panah, atau kata 'memperkuat'/'mendukung' untuk bukti terbatas; "
@@ -147,6 +164,9 @@ GAYA_ATURAN = (
 )
 
 ARAHAN_PARAGRAF = f"""- Tulis dalam bahasa Indonesia baku. Satuan dan kata umum ikut diterjemahkan (days menjadi hari, mice menjadi mencit); nama gen, protein, dan metode tetap.
+- Tandai istilah asing, nama latin, dan nama mikroba dengan satu bintang supaya dimiringkan: *in vitro*, *Streptococcus mutans*, *scaffold*. Jangan memakai bintang untuk hal lain.
+- Tulis kepanjangan singkatan saat pertama muncul di tiap tema: konsentrasi hambat minimum (KHM).
+- Paragraf pertama setiap tema dibuka dengan definisi singkat atau gambaran umum, lalu data penting beserta argumennya.
 - Setiap paragraf wajib menyebut kode studi dalam tanda kurung di akhir klausa, misalnya (R0BD55D2B), dan kode itu juga dicantumkan di `studi`.
 - Setiap angka harus ada di data studi yang disitasi paragraf itu, dan nilainya tidak boleh berubah. Desimal ditulis dengan koma: 13.57 menjadi 13,57. Pangkat ditulis sebagai pangkat: 1.1 × 109 yang berarti sepuluh pangkat sembilan ditulis 1,1 × 10⁹.
 - Bila suatu data tidak ada, jangan dibahas. Jangan menulis "NR" di dalam kalimat.
@@ -227,8 +247,8 @@ def periksa_gaya(paragraf: list[dict]) -> list[str]:
             if n > 30:
                 out.append(f"paragraf {i}: kalimat {n} kata (sebaiknya 12 sampai 16, maksimal dua klausa)")
         jumlah = len(teks.split())
-        if jumlah > 120:
-            out.append(f"paragraf {i}: {jumlah} kata (sebaiknya 60 sampai 90)")
+        if jumlah > 180:
+            out.append(f"paragraf {i}: {jumlah} kata (sebaiknya 90 sampai 140)")
         if re.search(r"[—–]|->|→", teks):
             out.append(f"paragraf {i}: ada tanda pisah panjang atau panah")
         if re.search(r"\bNR\b", teks):
@@ -290,7 +310,7 @@ ARAHAN_TEMA = """## Format jawaban: tema
 {"tag": "TEMA", "tema": [{"judul": "...", "alasan": "...", "studi": ["R0BD55D2B", "R546DCB9D"]}]}
 ```
 
-- Kelompokkan hasil menjadi 2 sampai 5 tema untuk bagian Pembahasan. Setiap tema didukung minimal 2 studi; satu studi boleh masuk beberapa tema.
+- Kelompokkan hasil menjadi 2 sampai 5 tema untuk bagian Pembahasan. Judul tema pendek, paling banyak 6 kata, tanpa titik dua. Setiap tema didukung minimal 2 studi; satu studi boleh masuk beberapa tema.
 - Pakai hanya kode studi yang ada di bahan."""
 
 ARAHAN_DRAF = f"""## Format jawaban: draf pembahasan
@@ -307,7 +327,7 @@ ARAHAN_NASKAH = f"""## Format jawaban: tema dan draf pembahasan sekaligus
 {{"tag": "NASKAH", "tema": [{{"judul": "...", "alasan": "...", "studi": ["R0BD55D2B", "R546DCB9D"], "paragraf": [{{"teks": "...", "studi": ["R0BD55D2B"]}}]}}]}}
 ```
 
-- Kelompokkan hasil menjadi 2 sampai 5 tema. Setiap tema didukung minimal 2 studi; satu studi boleh masuk beberapa tema. Urutkan dari yang paling mendasar.
+- Kelompokkan hasil menjadi 2 sampai 5 tema. Judul tema pendek, paling banyak 6 kata, tanpa titik dua. Setiap tema didukung minimal 2 studi; satu studi boleh masuk beberapa tema. Urutkan dari yang paling mendasar.
 - Untuk setiap tema, tulis 2 sampai 5 paragraf pembahasan.
 {ARAHAN_PARAGRAF}"""
 
@@ -328,6 +348,9 @@ def tugas_tema(p: Path, data: dict) -> list:
 def tugas_draf(p: Path, tema: list[dict], data: dict, hanya_kosong: bool = False) -> list:
     from nrw import jalur_ai
     ada, hasil = muat_draf(p), []
+    if hanya_kosong:
+        ada = {k: v for k, v in ada.items() if not any(r not in data for x in v for r in ID_STUDI.findall(x["teks"]))}
+    tema = [{**t, "studi": [r for r in t["studi"] if r in data]} for t in tema]
     for i, t in enumerate(tema, 1):
         if hanya_kosong and ada.get(t["judul"]):
             continue

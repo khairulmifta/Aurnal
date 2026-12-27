@@ -21,6 +21,7 @@ ID_DALAM_KURUNG = re.compile(r"\((\s*R[0-9A-F]{8}(?:\s*[,;]\s*R[0-9A-F]{8})*\s*)
 ID_TUNGGAL = re.compile(r"\bR[0-9A-F]{8}\b")
 
 
+PRACETAK = {"10.20944/": "Preprints.org", "10.21203/": "Research Square", "10.1101/": "bioRxiv", "10.5281/": "Zenodo"}
 ET_AL = re.compile(r",?\s*\bet al\b\.?\s*$", re.I)
 
 
@@ -66,17 +67,25 @@ def entri_vancouver(rid: str, m: dict | None, meta: dict | None = None) -> tuple
         if ET_AL.search(asal) and jumlah < 6:                       # master hanya menyimpan tiga penulis pertama
             penulis = penulis.replace(", et al", f", [LENGKAPI penulis {jumlah + 1} sampai 6], et al")
             kurang.append(f"penulis {jumlah + 1} sampai 6")
-    judul = (m.get("title") or meta.get("judul") or "").strip().rstrip(".")
+    judul = re.sub(r"<[^>]+>|&lt;/?\w+&gt;", "", (m.get("title") or meta.get("judul") or "")).strip().rstrip(".")
+    if judul.isupper():                                            # judul berhuruf besar semua ditulis seperti kalimat
+        judul = judul.capitalize()
     jurnal = (meta.get("jurnal") or m.get("journal") or "").strip()
     tahun = (meta.get("tahun") or m.get("year") or "").strip()
+    doi = (m.get("doi") or meta.get("doi") or "").strip()
+    pracetak = next((n for a, n in PRACETAK.items() if doi.lower().startswith(a)), "")
+    if pracetak:
+        return f"{isi(penulis, 'penulis')}. {isi(judul, 'judul')}. {pracetak} [Pracetak]. {isi(tahun, 'tahun')}. doi:{doi}", kurang
     vol, no, hal = (str(meta.get(k) or "").strip() for k in ("volume", "nomor", "halaman"))
     depan = f"{isi(penulis, 'penulis')}. {isi(judul, 'judul')}. {isi(jurnal, 'jurnal')}. {isi(tahun, 'tahun')};"
+    no = re.sub(r"^\d+\s+(?=No)", "", no)
+    if not (vol or no or hal) and doi:                              # terbit daring lebih dulu, belum punya volume
+        return f"{depan[:-1]}. doi:{doi}", kurang
     if not (vol or no or hal):
         kurang.append("volume(nomor):halaman")
         lokasi = "[LENGKAPI volume(nomor):halaman]"
     else:
         lokasi = isi(vol, "volume") + (f"({no})" if no else "") + ":" + isi(hal, "halaman")
-    doi = (m.get("doi") or "").strip()
     return f"{depan}{lokasi}." + (f" doi:{doi}" if doi else ""), kurang
 
 

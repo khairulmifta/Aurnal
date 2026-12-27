@@ -6,8 +6,8 @@ Klik dua kali **`BUAT_ZIP.bat`** di folder Aurnal, atau pilih menu Buat ZIP. Has
 
 | ZIP | Untuk | Isi |
 |---|---|---|
-| `Aurnal-1.1.0-lengkap.zip` | Laptop lain | Program, alat baca PDF, dan OCR Inggris dan Indonesia |
-| `Aurnal-1.1.0-ringan.zip` | GitHub, atau dikirim lewat chat | Program saja |
+| `Aurnal-1.2.0-lengkap.zip` | Laptop lain | Program, alat baca PDF, dan OCR Inggris dan Indonesia |
+| `Aurnal-1.2.0-ringan.zip` | GitHub, atau dikirim lewat chat | Program saja |
 
 Proyek, PDF, naskah, kunci API, email, dan log tidak pernah ikut. Bila program menemukan data pribadi di berkas sistem, ZIP tidak dibuat dan nama berkasnya disebutkan.
 

@@ -160,6 +160,346 @@
   "CI": {
    "expansion": "confidence interval",
    "italic": true
+  },
+  "MIC": {
+   "expansion": "minimum inhibitory concentration",
+   "italic": true
+  },
+  "MBC": {
+   "expansion": "minimum bactericidal concentration",
+   "italic": true
+  },
+  "MFC": {
+   "expansion": "minimum fungicidal concentration",
+   "italic": true
+  },
+  "KHM": {
+   "expansion": "konsentrasi hambat minimum",
+   "italic": false
+  },
+  "KBM": {
+   "expansion": "konsentrasi bunuh minimum",
+   "italic": false
+  },
+  "CMI": {
+   "expansion": "concentración mínima inhibitoria",
+   "italic": true
+  },
+  "CFU": {
+   "expansion": "colony-forming unit",
+   "italic": true
+  },
+  "IC50": {
+   "expansion": "half-maximal inhibitory concentration",
+   "italic": true
+  },
+  "EC50": {
+   "expansion": "half-maximal effective concentration",
+   "italic": true
+  },
+  "LC50": {
+   "expansion": "median lethal concentration",
+   "italic": true
+  },
+  "FICI": {
+   "expansion": "fractional inhibitory concentration index",
+   "italic": true
+  },
+  "ZOI": {
+   "expansion": "zone of inhibition",
+   "italic": true
+  },
+  "DPPH": {
+   "expansion": "2,2-diphenyl-1-picrylhydrazyl",
+   "italic": true
+  },
+  "ABTS": {
+   "expansion": "2,2'-azino-bis(3-ethylbenzothiazoline-6-sulfonic acid)",
+   "italic": true
+  },
+  "FRAP": {
+   "expansion": "ferric reducing antioxidant power",
+   "italic": true
+  },
+  "GAE": {
+   "expansion": "gallic acid equivalent",
+   "italic": true
+  },
+  "QE": {
+   "expansion": "quercetin equivalent",
+   "italic": true
+  },
+  "CE": {
+   "expansion": "catechin equivalent",
+   "italic": true
+  },
+  "TPC": {
+   "expansion": "total phenolic content",
+   "italic": true
+  },
+  "TFC": {
+   "expansion": "total flavonoid content",
+   "italic": true
+  },
+  "TTC": {
+   "expansion": "triphenyl tetrazolium chloride",
+   "italic": true
+  },
+  "MTT": {
+   "expansion": "3-(4,5-dimethylthiazol-2-yl)-2,5-diphenyltetrazolium bromide",
+   "italic": true
+  },
+  "DMSO": {
+   "expansion": "dimethyl sulfoxide",
+   "italic": true
+  },
+  "EtOH": {
+   "expansion": "ethanol",
+   "italic": true
+  },
+  "MeOH": {
+   "expansion": "methanol",
+   "italic": true
+  },
+  "EtOAc": {
+   "expansion": "ethyl acetate",
+   "italic": true
+  },
+  "TEA": {
+   "expansion": "triethanolamine",
+   "italic": true
+  },
+  "HPLC": {
+   "expansion": "high-performance liquid chromatography",
+   "italic": true
+  },
+  "TLC": {
+   "expansion": "thin-layer chromatography",
+   "italic": true
+  },
+  "KLT": {
+   "expansion": "kromatografi lapis tipis",
+   "italic": false
+  },
+  "GC-MS": {
+   "expansion": "gas chromatography-mass spectrometry",
+   "italic": true
+  },
+  "LC-MS": {
+   "expansion": "liquid chromatography-mass spectrometry",
+   "italic": true
+  },
+  "FTIR": {
+   "expansion": "Fourier-transform infrared spectroscopy",
+   "italic": true
+  },
+  "UV-Vis": {
+   "expansion": "ultraviolet-visible",
+   "italic": true
+  },
+  "XRD": {
+   "expansion": "X-ray diffraction",
+   "italic": true
+  },
+  "TEM": {
+   "expansion": "transmission electron microscopy",
+   "italic": true
+  },
+  "EDX": {
+   "expansion": "energy-dispersive X-ray spectroscopy",
+   "italic": true
+  },
+  "DLS": {
+   "expansion": "dynamic light scattering",
+   "italic": true
+  },
+  "PDI": {
+   "expansion": "polydispersity index",
+   "italic": true
+  },
+  "PCA": {
+   "expansion": "principal component analysis",
+   "italic": true
+  },
+  "AgNPs": {
+   "expansion": "silver nanoparticles",
+   "italic": true
+  },
+  "AuNPs": {
+   "expansion": "gold nanoparticles",
+   "italic": true
+  },
+  "PVA": {
+   "expansion": "polyvinyl alcohol",
+   "italic": true
+  },
+  "PVP": {
+   "expansion": "polyvinylpyrrolidone",
+   "italic": true
+  },
+  "HPMC": {
+   "expansion": "hydroxypropyl methylcellulose",
+   "italic": true
+  },
+  "CMC": {
+   "expansion": "carboxymethyl cellulose",
+   "italic": true
+  },
+  "VCO": {
+   "expansion": "virgin coconut oil",
+   "italic": true
+  },
+  "BHI": {
+   "expansion": "brain heart infusion",
+   "italic": true
+  },
+  "DPBS": {
+   "expansion": "Dulbecco's phosphate-buffered saline",
+   "italic": true
+  },
+  "MRSA": {
+   "expansion": "methicillin-resistant Staphylococcus aureus",
+   "italic": true
+  },
+  "EC": {
+   "expansion": "epicatechin",
+   "italic": true
+  },
+  "ECG": {
+   "expansion": "epicatechin gallate",
+   "italic": true
+  },
+  "EGC": {
+   "expansion": "epigallocatechin",
+   "italic": true
+  },
+  "EGCG": {
+   "expansion": "epigallocatechin gallate",
+   "italic": true
+  },
+  "GCG": {
+   "expansion": "gallocatechin gallate",
+   "italic": true
+  },
+  "ALT": {
+   "expansion": "alanine aminotransferase",
+   "italic": true
+  },
+  "AST": {
+   "expansion": "aspartate aminotransferase",
+   "italic": true
+  },
+  "SGOT": {
+   "expansion": "serum glutamic oxaloacetic transaminase",
+   "italic": true
+  },
+  "GOT": {
+   "expansion": "glutamic oxaloacetic transaminase",
+   "italic": true
+  },
+  "SGPT": {
+   "expansion": "serum glutamic pyruvic transaminase",
+   "italic": true
+  },
+  "HDL": {
+   "expansion": "high-density lipoprotein",
+   "italic": true
+  },
+  "LDL": {
+   "expansion": "low-density lipoprotein",
+   "italic": true
+  },
+  "MDA": {
+   "expansion": "malondialdehyde",
+   "italic": true
+  },
+  "SOD": {
+   "expansion": "superoxide dismutase",
+   "italic": true
+  },
+  "COX-2": {
+   "expansion": "cyclooxygenase-2",
+   "italic": true
+  },
+  "TNF": {
+   "expansion": "tumor necrosis factor",
+   "italic": true
+  },
+  "TIMP-1": {
+   "expansion": "tissue inhibitor of metalloproteinases-1",
+   "italic": true
+  },
+  "DHFR": {
+   "expansion": "dihydrofolate reductase",
+   "italic": true
+  },
+  "ClfA": {
+   "expansion": "clumping factor A",
+   "italic": true
+  },
+  "MurA": {
+   "expansion": "UDP-N-acetylglucosamine enolpyruvyl transferase",
+   "italic": true
+  },
+  "MurB": {
+   "expansion": "UDP-N-acetylenolpyruvoylglucosamine reductase",
+   "italic": true
+  },
+  "PDGF": {
+   "expansion": "platelet-derived growth factor",
+   "italic": true
+  },
+  "HUVEC": {
+   "expansion": "human umbilical vein endothelial cells",
+   "italic": true
+  },
+  "HSA": {
+   "expansion": "human serum albumin",
+   "italic": true
+  },
+  "RMSD": {
+   "expansion": "root-mean-square deviation",
+   "italic": true
+  },
+  "QSAR": {
+   "expansion": "quantitative structure-activity relationship",
+   "italic": true
+  },
+  "MM-PBSA": {
+   "expansion": "molecular mechanics Poisson-Boltzmann surface area",
+   "italic": true
+  },
+  "ANOVA": {
+   "expansion": "analysis of variance",
+   "italic": true
+  },
+  "LSD": {
+   "expansion": "least significant difference",
+   "italic": true
+  },
+  "SI": {
+   "expansion": "selectivity index",
+   "italic": true
+  },
+  "MTA": {
+   "expansion": "mineral trioxide aggregate",
+   "italic": true
+  },
+  "UAE": {
+   "expansion": "ultrasound-assisted extraction",
+   "italic": true
+  },
+  "NDF": {
+   "expansion": "neutral detergent fiber",
+   "italic": true
+  },
+  "ADF": {
+   "expansion": "acid detergent fiber",
+   "italic": true
+  },
+  "VFA": {
+   "expansion": "volatile fatty acids",
+   "italic": true
   }
  },
  "tail": {

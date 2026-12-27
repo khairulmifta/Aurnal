@@ -252,4 +252,4 @@ def test_ikon_diperiksa_setelah_dibuat(sistem, monkeypatch, ada, kode):
 def test_menu_utama_memuat_semua_perintah():
     assert set(aurnal.MENU) == set(aurnal.NOMOR_DARI_CMD) and set(aurnal.MENU) - {"ganti-proyek"} <= set(aurnal.COMMANDS)
     analisis = next(c for j, _, c in aurnal.GRUP_MENU if j == "ANALISIS")
-    assert analisis[:2] == ["rob", "extract-data"] and analisis[-1] == "otomasi"
+    assert analisis[0] == "extract-data" and analisis.index("extract-data") < analisis.index("rob") and analisis[-1] == "lanjut"

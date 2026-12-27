@@ -174,9 +174,8 @@ def _tc(lebar: int, isi: str, bingkai=False, warna="", gabung="", tegak=False, r
             f'{"<w:textDirection w:val=" + chr(34) + "btLr" + chr(34) + "/>" if tegak else ""}<w:vAlign w:val="center"/></w:tcPr>{isi}</w:tc>')
 
 
-def _diagram_docx(d: dict, bhs: str) -> str:
+def _diagram_docx(d: dict, bhs: str, L: tuple = (560, 200, 3900, 640, 4000)) -> str:
     t, isi = TEKS[bhs], _isi(d, bhs)
-    L = (560, 200, 3900, 640, 4000)
     kosong = _p("", u=8)
 
     def kotak(teks): return "".join(_p(b) for b in teks.split("\n"))

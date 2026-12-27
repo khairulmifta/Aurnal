@@ -87,3 +87,23 @@ Perbaikan setelah versi 1.0.0 dipakai penuh pada satu proyek dengan 14.340 hasil
 | Jawaban risiko bias dan ekstraksi dibuat AI dengan skrip, lalu diterima | Jawaban seragam, kembar, tanpa kutipan, atau yang melewatkan nilai p ditolak |
 | Template tabel yang kosong dipakai saat validasi | Tabel kosong dilewati, hasil ekstraksi otomatis dipakai |
 | Sumber yang sama dihitung berulang di cek kemiripan | Satu studi satu sumber, jumlah total, dan kesimpulan berwarna |
+
+## 27 Desember 2026: Aurnal 1.2.0
+
+Versi 1.1.0 disimpan di `ARSIP\\1.1.0`.
+
+| Masalah | Perbaikan |
+|---|---|
+| Naskah hanya berisi pembahasan dan daftar pustaka | `nrw/naskah.py`: sampul sampai lampiran, mengikuti jurnal acuan Skeleton. Tinjauan sistematis ditambah bab Hasil, PRISMA, tabel risiko bias, dan lampiran |
+| Studi yang dikeluarkan tetap masuk tabel dan naskah | Semua tahap memakai `keputusan.aktif` |
+| Tidak bisa mempersempit atau mencabang proyek | `nrw/versi.py`: duplikat, persempit, susunan studi yang bisa dikembalikan, ubah sebagian kata kunci, dan jenis review |
+| PDF yang sudah diunduh tidak dikenali karena terpasang ke studi lain | Pasangan diperiksa dari isi PDF dan diperbaiki; alasan penolakan selalu ditampilkan |
+| Antrean unduh manual hanya maju | Bisa kembali, menunda, dan menerima alamat berkas; folder Unduhan dipantau terus |
+| Nilai p seperti `6.87 x 10-18` menggagalkan tabel | `tables.rapikan_p`, diperiksa saat jawaban AI masuk; yang bertentangan menjadi NR dan ditandai |
+| Suntingan di CSV hilang | Menu Ekstraksi data, Perbaiki isi sel, mengubah data sumbernya |
+| Satu tabel untuk semua studi | Satu tabel per desain; tabel naskah per tema, paling banyak 3 baris per studi |
+| Kode kelompok dan rumus kimia dianggap singkatan | `nrw/singkatan.py` memilahnya, lalu mencari kepanjangan di PDF |
+| Rujukan `[LENGKAPI]` | Metadata digabung dari Crossref, OpenAlex, PubMed, DOAJ, dan halaman jurnal; menu sitasi bisa memperbaiki naskah |
+| Cara folder dipecah menjadi banyak putaran | Satu perintah untuk semua tugas, bisa dibagi ke 2 sampai 9 sesi AI |
+| AI tidak melihat tabel dan grafik | Cara folder menyertakan gambar halaman yang memuat tabel atau grafik |
+| Studi in vitro memakai daftar mutu buatan sendiri | QUIN menjadi bawaan. Penilaian lama tetap ada sampai Anda setuju mengganti |

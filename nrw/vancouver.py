@@ -19,6 +19,7 @@ from pathlib import Path
 from xml.etree import ElementTree as ET
 
 NS = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
+DI_TABEL = "\x03"                       # paragraf di dalam tabel: "Ifora dkk., 2022" di kolom penulis bukan sitasi Harvard
 SUP_A, SUP_B = "\x01", "\x02"          # penanda awal/akhir teks superskrip
 JUDUL_DAFTAR = re.compile(r"^\s*(daftar\s+pustaka|referensi|references|daftar\s+referensi|bibliography)\s*:?\s*$", re.I)
 ENTRI = re.compile(r"^\s*(\d{1,3})[\.\)]\s+(.+)$")
@@ -52,7 +53,9 @@ def baca_paragraf(path: Path) -> list[str]:
     if suffix == ".docx":
         with zipfile.ZipFile(path) as z:
             root = ET.fromstring(z.read("word/document.xml"))
-        return [_teks_paragraf_docx(p) for p in root.iter(f"{{{NS['w']}}}p")]
+        w = f"{{{NS['w']}}}"
+        di_tabel = {id(p) for t in root.iter(w + "tbl") for p in t.iter(w + "p")}
+        return [(DI_TABEL if id(p) in di_tabel else "") + _teks_paragraf_docx(p) for p in root.iter(w + "p")]
     return path.read_text(encoding="utf-8-sig").splitlines()
 
 
@@ -60,12 +63,14 @@ def pisah_naskah(paragraf: list[str]) -> tuple[list[str], list[str]]:
     """Bagi menjadi (teks isi, daftar pustaka). Daftar pustaka dimulai dari judul 'Daftar Pustaka'."""
     for i, p in enumerate(paragraf):
         if JUDUL_DAFTAR.match(re.sub(SUP_A + "|" + SUP_B, "", p)):
-            return paragraf[:i], paragraf[i + 1:]
+            sisa = paragraf[i + 1:]
+            akhir = next((j for j, x in enumerate(sisa) if re.match(r"^\s*LAMPIRAN\b", x)), len(sisa))
+            return paragraf[:i], sisa[:akhir]
     return paragraf, []
 
 
 def bersihkan(s: str) -> str:
-    return s.replace(SUP_A, "").replace(SUP_B, "")
+    return s.replace(DI_TABEL, "").replace(SUP_A, "").replace(SUP_B, "")
 
 
 def ambil_daftar(bagian_pustaka: list[str]) -> tuple[dict[int, str], list[str]]:
@@ -140,7 +145,8 @@ def periksa_entri(nomor: int, teks: str) -> list[tuple[str, str, str]]:
         temuan.append(("WARN", "TITIK_AKHIR", "Entri tidak diakhiri titik."))
     if not TAHUN.search(teks):
         temuan.append(("ERROR", "TAHUN_HILANG", "Tahun terbit tidak ditemukan."))
-    if re.search(r"\bet al\.?", teks, re.I):
+    sebelum = re.split(r",?\s*\bet al\b", teks, maxsplit=1, flags=re.I)[0]
+    if re.search(r"\bet al\.?", teks, re.I) and sebelum.count(",") + 1 != 6:
         temuan.append(("INFO", "ET_AL", "Entri memakai 'et al.'. Vancouver mencantumkan enam penulis pertama lalu 'et al.' (periksa jumlah penulis)."))
     jumlah_penulis = len([b for b in re.split(r",\s*", bagian[0]) if re.match(r"^[A-Z][A-Za-z'\-]+(?: [A-Za-z'\-]+)?\s+[A-Z]{1,4}$", b.strip())]) if bagian else 0
     if jumlah_penulis > 6 and not re.search(r"\bet al\.?", teks, re.I):
@@ -150,7 +156,7 @@ def periksa_entri(nomor: int, teks: str) -> list[tuple[str, str, str]]:
     if JURNAL_BARU.search(teks):
         if not re.search(r":\s*\d+[\-\u2013]?\d*", teks) and not re.search(r"\be\d{4,}", teks):
             temuan.append(("WARN", "HALAMAN", "Halaman tidak terbaca (format 'Tahun;Vol(No):hal'). Periksa halaman atau nomor elektronik."))
-    elif re.search(r"\(\s*\d+\s*\)", teks) or ";" in teks:
+    elif "LENGKAPI" in teks or ((re.search(r"\(\s*\d+\s*\)", teks) or ";" in teks) and not DOI.search(teks)):
         temuan.append(("WARN", "FORMAT_JURNAL", "Format 'Tahun;Vol(Nomor):Halaman' tidak terbaca. Periksa pola jurnal."))
     if not DOI.search(teks):
         temuan.append(("INFO", "DOI_TIDAK_ADA", "DOI tidak ditemukan. Tambahkan jika artikel punya DOI (disarankan)."))
@@ -178,6 +184,8 @@ def periksa_file(path: Path) -> dict:
     if not semua_sitasi:
         temuan.append(("ERROR", "SITASI_TIDAK_ADA", "Tidak ada sitasi bernomor dalam teks (format [1] atau superskrip)."))
     for p in isi:                                   # teks mentah, dengan penanda superskrip
+        if p.startswith(DI_TABEL):
+            continue
         for m in HARVARD_TEKS.finditer(p):
             sup = "" if not TAHUN_SUP.search(p[m.start():m.end() + 8]) else " diikuti nomor superskrip"
             temuan.append(("ERROR", "SITASI_HARVARD", f"Sitasi gaya Harvard dalam teks: '{bersihkan(m.group(0))}'{sup}. Vancouver memakai nomor sitasi saja."))
@@ -243,3 +251,76 @@ def tulis_laporan_md(hasil: dict) -> str:
     for lvl, kode, pesan in hasil["temuan"]:
         out.append(f"- **{lvl}** `{kode}`: {pesan}")
     return "\n".join(out) + "\n"
+
+
+# ------------------------------------------------------------ perbaikan
+def perbaiki(ctx, src: Path, p: Path | None = None) -> dict:
+    """Perbaiki daftar pustaka dan nomor sitasi, lalu simpan sebagai berkas baru. Teks naskah lain tidak disentuh.
+    Entri yang bermasalah ditulis ulang dari metadata DOI atau judulnya; nomor diurutkan menurut kemunculan pertama."""
+    from . import docx_ringkas, ekspor, metadata
+    with zipfile.ZipFile(src) as z:
+        x = z.read("word/document.xml").decode("utf-8")
+    pola = re.compile(r"<w:p(?: [^>]*)?(?<!/)>.*?</w:p>", re.S)
+
+    def polos(s): return "".join(re.findall(r"<w:t(?: [^>]*)?>([^<]*)</w:t>", s))
+    from xml.sax.saxutils import escape, unescape
+    ps = list(pola.finditer(x))
+    awal = next((i for i, m in enumerate(ps) if JUDUL_DAFTAR.match(unescape(polos(m.group(0))))), None)
+    if awal is None:
+        raise ValueError("Judul 'Daftar Pustaka' tidak ditemukan.")
+    entri = {}
+    for m in ps[awal + 1:]:
+        t = unescape(polos(m.group(0))).strip()
+        if re.match(r"^LAMPIRAN\b", t):
+            break
+        if e := ENTRI.match(t):
+            entri[int(e.group(1))] = (m, e.group(2))
+    isi_akhir = ps[awal].start()
+    # nomor baru menurut kemunculan pertama
+    isi = [p_ for p_ in pisah_naskah(baca_paragraf(src))[0]]
+    urut = [n for n in urutan_pertama(isi) if n in entri]
+    peta = {n: i for i, n in enumerate(urut + [n for n in sorted(entri) if n not in urut], 1)}
+
+    def nomor(s: str) -> str:
+        n, out = sorted({peta[k] for k in _rentang(s) if k in peta}), []
+        for k in n:
+            if out and k == out[-1][1] + 1:
+                out[-1][1] = k
+            else:
+                out.append([k, k])
+        return ",".join(str(a) if a == b else f"{a},{b}" if b == a + 1 else f"{a}-{b}" for a, b in out) or s
+
+    def run(m):
+        r = m.group(0)
+        if "superscript" in r:
+            return re.sub(r"(<w:t(?: [^>]*)?>)(\s*\d[\d,\s\u2013-]*)(</w:t>)", lambda k: k.group(1) + nomor(k.group(2)) + k.group(3), r)
+        return re.sub(r"\[(\d[\d,\s\u2013-]*)\]", lambda k: f"[{nomor(k.group(1))}]", r)
+    berubah = any(a != b for a, b in peta.items())
+    badan = re.sub(r"<w:r(?: [^>]*)?>.*?</w:r>", run, x[:isi_akhir], flags=re.S) if berubah else x[:isi_akhir]
+    diperbaiki, sisa, baru = [], [], {}
+    for n, (m, teks) in entri.items():
+        masalah = [k for l, k, _ in periksa_entri(n, teks) if l in ("ERROR", "WARN") or k in ("ET_AL", "DOI_TIDAK_ADA")]
+        t = teks
+        if masalah or "LENGKAPI" in teks:
+            d = DOI.search(teks)
+            bagian = [b for b in teks.split(". ") if b]
+            judul = bagian[1] if len(bagian) > 1 and len(bagian[1]) > 15 else max(bagian[1:3], key=len, default=teks[:200])
+            meta = metadata.ambil_satu(ctx, d.group(1).rstrip(".") if d else "", judul)
+            if meta:
+                th, _ = ekspor.entri_vancouver("", {"title": judul, "doi": d.group(1).rstrip(".") if d else meta.get("doi", ""), "authors": ""}, meta)
+                if "LENGKAPI" not in th or "LENGKAPI" in teks:
+                    t = th
+            (diperbaiki if t != teks and "LENGKAPI" not in t else sisa if masalah or "LENGKAPI" in t else []).append(n)
+        rpr = (re.search(r"<w:rPr>.*?</w:rPr>", re.sub(r"<w:pPr>.*?</w:pPr>", "", m.group(0), flags=re.S), re.S) or [""])[0]
+        ppr = (re.search(r"<w:pPr>.*?</w:pPr>", m.group(0), re.S) or [""])[0]
+        baru[peta[n]] = m.group(0) if t == teks and peta[n] == n else f'<w:p>{ppr}<w:r>{rpr}<w:t xml:space="preserve">{escape(f"{peta[n]}. {t}")}</w:t></w:r></w:p>'
+    if entri:
+        a, b = min(m.start() for m, _ in entri.values()), max(m.end() for m, _ in entri.values())
+        ekor = x[isi_akhir:a] + "".join(baru[i] for i in sorted(baru)) + x[b:]
+    else:
+        ekor = x[isi_akhir:]
+    out = docx_ringkas.versi_baru(src.with_name(re.sub(r"_sitasi$", "", src.stem) + "_sitasi.docx"))
+    with zipfile.ZipFile(src) as zi, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zo:
+        for i in zi.infolist():
+            zo.writestr(i, (badan + ekor).encode("utf-8") if i.filename == "word/document.xml" else zi.read(i.filename))
+    return {"docx": out, "diperbaiki": diperbaiki, "sisa": sisa, "diurutkan": berubah, "tak_disitasi": [n for n in sorted(entri) if n not in urut]}

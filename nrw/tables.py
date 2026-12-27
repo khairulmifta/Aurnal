@@ -22,7 +22,7 @@ REQUIRED_ALWAYS = ["TABLE_ID", "ROW_ID", "STUDY_ID", "PENULIS_TAHUN", "MODEL_STU
                    "PEMBANDING", "PARAMETER", "RESULT_TYPE", "LOKASI_SUMBER"]
 HEADERS_7 = ["Penulis, tahun", "Model studi", "Sampel (n)", "Intervensi (dosis, durasi)", "Pembanding",
              "Parameter uji (satuan)", "Hasil (Sampel vs Pembanding)"]
-WIDTHS_7 = [864, 598, 1130, 1529, 1196, 1263, 2060]  # jumlah 8640 dxa, dari tblGrid file 09 (F26b)
+WIDTHS_7 = [862, 841, 1151, 1499, 1100, 1247, 1941]  # jumlah 8641 dxa, dari jurnal acuan Skeleton
 META_HEADER = ["TABLE_ID", "JUDUL", "SINGKATAN", "CATATAN"]
 
 NR_TOKENS = {"nr", "n/r", "not reported", "tidak dilaporkan"}
@@ -177,10 +177,43 @@ def is_na(v: str) -> bool:
     return (v or "").strip().lower() in NA_TOKENS
 
 
+_PANGKAT = str.maketrans("0123456789-", "\u2070\u00b9\u00b2\u00b3\u2074\u2075\u2076\u2077\u2078\u2079\u207b")
+_BALIK = {v: k for k, v in ((chr(k), chr(v)) for k, v in _PANGKAT.items())}
+_ILMIAH = re.compile(r"(\d+(?:[.,]\d+)?)\s*[x\u00d7*\u00b7]\s*10\s*\^?\s*[-\u2212\u2013\u2010]\s*(\d{1,3})", re.I)
+_ILMIAH_E = re.compile(r"(\d+(?:[.,]\d+)?)e[-\u2212](\d{1,3})", re.I)
+
+
+def rapikan_p(raw: str) -> str:
+    """Bentuk baku nilai p dari berbagai penulisan artikel. Nilainya tidak diubah; yang bertentangan dikembalikan apa adanya.
+    'Sig. 0.671 (p>0.05)' -> '=0.671'; '6.87 x 10-18' -> '=6.87\u00d710\u207b\u00b9\u2078'; '0.000' -> '<0.001'."""
+    s = re.sub(r"\s+", " ", (raw or "").strip())
+    s = "".join(_BALIK.get(c, c) for c in s)
+    m = _ILMIAH.search(s) or _ILMIAH_E.search(s)
+    if m:
+        op = re.search(r"[<>=\u2264\u2265]", s[:m.start()])
+        return f"{op.group(0) if op else '='}{m.group(1)}\u00d710{('-' + m.group(2)).translate(_PANGKAT)}"
+    t = re.sub(r"(?i)\b(?:p|sig(?:nifikansi|nificance)?|nilai|values?|asymp|exact|2-tailed)\b\.?|-(?=\s*value)", " ", s)
+    m = re.fullmatch(r"\s*([<>=\u2264\u2265]?)\s*(\d*[.,]\d+)\s*(?:\(\s*([<>\u2264\u2265])\s*(0?[.,]\d+)\s*\))?\s*[*.]*\s*", re.sub(r"\(\s+", "(", t))
+    if not m:
+        return s
+    op, num, op2, batas = m.groups()
+    v = float("0" + num.replace(",", ".") if num[0] in ".," else num.replace(",", "."))
+    if op2:
+        b = float("0" + batas.replace(",", ".") if batas[0] in ".," else batas.replace(",", "."))
+        if (op2 in "<\u2264" and v > b) or (op2 in ">\u2265" and v < b):
+            return s                                              # '0.000 (P>0.05)': bertentangan, harus dilihat orang
+    if v == 0 and op in ("", "=", "<", "\u2264"):
+        return "<0." + "0" * (len(num) - num.replace(",", ".").index(".") - 2) + "1"      # jumlah desimal mengikuti artikelnya
+    if m := re.fullmatch(r"0?[.,]0{5,}([1-9])(\d*)", num):          # 0.00000000687: ditulis sebagai pangkat supaya terbaca
+        n = len(num) - num.replace(",", ".").index(".") - 1 - len(m.group(2))
+        return f"{op or '='}{m.group(1)}{',' + m.group(2) if m.group(2) else ''}\u00d710{('-' + str(n)).translate(_PANGKAT)}"
+    return f"{op or '='}{num}"
+
+
 def parse_p(raw: str):
     """Kembalikan (kategori, op, angka_str_dengan_koma, nilai_float). kategori: value|NA|NR|blank|invalid.
     Operator dikembalikan apa adanya (<, >, =, ≤, ≥); angka tanpa operator dianggap '='."""
-    s = (raw or "").strip()
+    s = rapikan_p(raw)
     if not s:
         return ("blank", "", "", None)
     low = s.lower().replace(" ", "")
@@ -188,6 +221,9 @@ def parse_p(raw: str):
         return ("NA", "", "", None)
     if low in NR_TOKENS:
         return ("NR", "", "", None)
+    m = re.fullmatch(r"([<>=≤≥]?)(\d+(?:[.,]\d+)?)\u00d710([\u2070\u00b9\u00b2\u00b3\u2074-\u2079\u207b]+)", low)
+    if m:
+        return ("value", m.group(1) or "=", f"{m.group(2).replace('.', ',')}\u00d710{m.group(3)}", float(m.group(2).replace(",", ".")) * 10.0 ** int("".join(_BALIK[c] for c in m.group(3))))
     low = re.sub(r"^p(?=[<>=≤≥])", "", low)
     low = low.replace("<=", "≤").replace(">=", "≥")
     m = re.fullmatch(r"(≤|≥|<|>|=)?(\d*[.,]?\d+)", low)

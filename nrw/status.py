@@ -32,7 +32,7 @@ def data(p: Path) -> dict:
     arsip = sorted((p / "12_ARSIP").glob("*/ARSIP_MANIFEST.csv")) if (p / "12_ARSIP").exists() else []
     return {"query": (p / "02_LITERATURE_MAP" / "KEYWORDS_AND_QUERY_PLAN.md").exists(), "master": (p / rob.MASTER).exists(), "disaring": len(log), "belum": belum, **hitung, "pdf": len(pdf), "buntu": len(buntu), "prisma": (p / prisma.FOLDER / "PRISMA_2020_ID.docx").exists(),
             "teks": len(teks), "rob": len(rob_ok), "ekstraksi": sum(1 for r in teks if (p / ekstraksi.FOLDER / f"{r}.json").exists()),
-            "tema": len(tema), "draf": sum(1 for t in tema if draf.get(t["judul"])), "naskah": naskah.name if naskah else "",
+            "kosong": len(ekstraksi.tanpa_data(p)), "basi": narasi.tema_basi(p), "tema": len(tema), "draf": sum(1 for t in tema if draf.get(t["judul"])), "naskah": naskah.name if naskah else "",
             "arsip": arsip[-1].parent.name if arsip else ""}
 
 
@@ -47,9 +47,9 @@ def baris(d: dict) -> list[tuple[str, str, str, str]]:
          if d["disaring"] else "belum disaring" if d["master"] else "belum dicari"),
         ("4", "Unduh PDF", k(d["pdf"], d["Y"] - d["buntu"]), f"{d['pdf']} dari {d['Y']} studi" + (f", {d['buntu']} tidak tersedia" if d["buntu"] else "")),
         ("5", "Baca teks PDF", k(d["teks"], d["pdf"]), f"{d['teks']} dari {d['pdf']} PDF"),
+        ("7", "Ekstraksi data", k(d["ekstraksi"], d["teks"]), f"{d['ekstraksi']} dari {d['teks']} studi yang teksnya terbaca" + (f", {d['kosong']} tanpa data hasil" if d.get("kosong") else "")),
         ("7", "Risiko bias", k(d["rob"], d["teks"]), f"{d['rob']} dari {d['teks']} studi yang teksnya terbaca"),
-        ("7", "Ekstraksi data", k(d["ekstraksi"], d["teks"]), f"{d['ekstraksi']} dari {d['teks']} studi yang teksnya terbaca"),
-        ("9", "Tema dan draf", k(d["draf"], max(1, d["tema"])), f"{d['tema']} tema, {d['draf']} punya draf" if d["tema"] else "belum ada"),
+        ("9", "Tema dan draf", k(d["draf"], max(1, d["tema"])), (f"{d['tema']} tema, {d['draf']} punya draf" if d["tema"] else "belum ada") + (", perlu diperbarui" if d.get("basi") else "")),
         ("11", "Naskah", "selesai" if d["naskah"] else "belum", d["naskah"] or "belum diekspor"),
         ("12", "Arsip", "selesai" if d["arsip"] else "belum", d["arsip"] or "belum ada"),
     ]
@@ -68,12 +68,14 @@ def langkah_berikut(d: dict) -> tuple[str, str]:
         return "download", f"{d['Y']} studi lolos, tetapi belum ada PDF-nya."
     if d["teks"] < d["pdf"]:
         return "extract", f"{d['pdf'] - d['teks']} PDF belum dibaca teksnya."
-    if kurang_pdf > 0 and not d["rob"]:
+    if kurang_pdf > 0 and not d["ekstraksi"]:
         return "manual", f"{kurang_pdf} studi belum punya PDF. Ambil lewat browser, atau isi alasannya bila tidak tersedia."
-    if d["rob"] < d["teks"]:
-        return "rob", f"{d['teks'] - d['rob']} studi belum dinilai risiko biasnya."
     if d["ekstraksi"] < d["teks"]:
         return "extract-data", f"{d['teks'] - d['ekstraksi']} studi belum diekstrak."
+    if d["rob"] < d["teks"]:
+        return "rob", f"{d['teks'] - d['rob']} studi belum dinilai risiko biasnya."
+    if d["basi"]:
+        return "lanjut", "Studi berubah sejak naskah ditulis: " + "; ".join(d["basi"]) + "."
     if not d["tema"] or d["draf"] < d["tema"]:
         return "naskah", "Data lengkap. Tinggal tema dan draf."
     if not d["naskah"]:

@@ -50,9 +50,11 @@ Selesai. Repositorinya bisa dibuka lewat menu **Repository**, lalu **View on Git
 
 1. Buat ZIP dengan `BUAT_ZIP.bat`.
 2. Di halaman repositori, klik **Releases** di sebelah kanan, lalu **Draft a new release**.
-3. Di **Choose a tag**, ketik `v1.1.0`, lalu klik **Create new tag**.
-4. Isi judul, misalnya "Aurnal 1.1.0".
-5. Seret `Aurnal-1.1.0-ringan.zip` ke kotak lampiran, lalu klik **Publish release**.
+3. Di **Choose a tag**, ketik `v1.2.0`, lalu klik **Create new tag**.
+4. Isi judul, misalnya "Aurnal 1.2.0".
+5. Seret `Aurnal-1.2.0-ringan.zip` ke kotak lampiran, lalu klik **Publish release**.
+
+**Supaya versi lama tetap terlihat:** ulangi langkah 2 sampai 5 untuk tag `v1.0.0` dan `v1.1.0`, masing-masing dengan ZIP ringan versinya. Halaman utama repositori selalu menampilkan versi terbaru; versi lama ada di Releases dan Tags.
 
 Pakai ZIP **ringan** untuk Releases. ZIP lengkap memuat Ghostscript dan Poppler yang punya syarat lisensi sendiri bila dibagikan ke umum. Lihat `11_SUMBER_DAN_LISENSI.md`.
 

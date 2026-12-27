@@ -81,7 +81,7 @@ SISTEMATIK = [r"systematic(?:al)? review", r"meta-analys[ie]s", r"scoping review
 # Desain -> alat.
 ALAT_DARI_DESAIN = {
     "RCT": "RoB 2", "non-RCT": "ROBINS-I", "diagnostik": "QUADAS-2", "prediksi": "PROBAST",
-    "hewan": "SYRCLE RoB", "in vitro": "Daftar mutu kustom", "in silico": "Daftar mutu umum", "analisis bahan": "Daftar mutu umum",
+    "hewan": "SYRCLE RoB", "in vitro": "QUIN", "in silico": "Daftar mutu umum", "analisis bahan": "Daftar mutu umum",
     "review sistematik": "AMSTAR 2", "review naratif": "SANRA", "lainnya": "Daftar mutu umum",
 }
 # (desain, penjelasan). Urutan ini dipakai saat pengguna atau AI memilih desain.
@@ -109,7 +109,7 @@ SKALA_DOMAIN = {
     "SYRCLE RoB": ["Low", "High", "Unclear"],
 }
 # Skala penilaian keseluruhan. Dikirim ke AI agar jawaban seragam dan bisa diberi warna.
-SKALA_KESELURUHAN = {**SKALA_DOMAIN, "AMSTAR 2": ["High", "Moderate", "Low", "Critically low"], "SANRA": ["jumlah skor 0-12, contoh: 9/12"],
+SKALA_KESELURUHAN = {**SKALA_DOMAIN, "AMSTAR 2": ["High", "Moderate", "Low", "Critically low"], "SANRA": ["jumlah skor 0-12, contoh: 9/12"], "QUIN": ["Rendah", "Sedang", "Tinggi"],
                      "Daftar mutu kustom": ["Baik", "Sedang", "Kurang"], "Daftar mutu umum": ["Baik", "Sedang", "Kurang"]}
 # Isian yang bukan kutipan: diperlakukan sebagai "tidak ada kutipan", bukan "kutipan salah".
 BUKAN_KUTIPAN = re.compile(r"^\W*(?:tidak jelas|tidak ada(?: \w+){0,4}|tidak ditemukan(?: \w+){0,4}|n/?a|n/?i|nr|none|not (?:reported|applicable))\W*$", re.I)
@@ -431,7 +431,8 @@ def usul_desain(m: dict, teks: str = "") -> tuple[str, str]:
 def audit_desain(p: Path) -> list[dict]:
     """Studi yang alatnya tersimpan berbeda dari usulan otomatis. Hanya membaca."""
     master, hasil = muat_master(p), []
-    for f in sorted((p / KERJA).glob("R*.json")):
+    from .keputusan import berkas_aktif
+    for f in berkas_aktif(p, KERJA):
         d = json.loads(f.read_text(encoding="utf-8"))
         rid = f.stem
         if rid not in master or d.get("desain_dikunci"):
@@ -576,7 +577,7 @@ def rapikan_studi(d: dict) -> dict:
     return d
 
 
-DIHITUNG = {"Daftar mutu kustom", "Daftar mutu umum", "SANRA", "SYRCLE RoB"}      # penilaian AI untuk alat ini diganti hasil hitungan
+DIHITUNG = {"QUIN", "Daftar mutu kustom", "Daftar mutu umum", "SANRA", "SYRCLE RoB"}      # penilaian AI untuk alat ini diganti hasil hitungan
 
 
 def _domain_dari_jawaban(alat: str, jawaban: str) -> str:
@@ -598,6 +599,10 @@ def keseluruhan(d: dict) -> str:
         n = [x for x in j if x not in ("na", "tidak berlaku")]
         r = sum(1.0 if x == "ya" else 0.5 if x.startswith("sebagian") else 0 for x in n) / len(n) if n else 0
         return "Baik" if r >= 0.7 else "Sedang" if r >= 0.4 else "Kurang"
+    if alat == "QUIN":
+        a = [int(m.group(0)) for x in j if (m := re.match(r"[012]", x))]
+        r = sum(a) * 100 / (2 * len(a)) if a else 0
+        return ("Rendah" if r > 70 else "Sedang" if r >= 50 else "Tinggi") if a else ""
     if alat == "SANRA":
         a = [int(m.group(0)) for x in j if (m := re.match(r"[012]", x))]
         return f"{sum(a)}/12" if len(a) == len(j) else ""

@@ -19,10 +19,12 @@
 - Cadangan OpenAlex untuk metadata hanya diuji dengan respons tiruan.
 - Nama jurnal ditulis lengkap, bukan singkatan NLM.
 - Nama yang di master tertulis terbalik (contoh `CHEN Xiaotao`) bisa salah bila Crossref tidak punya datanya.
-- Singkatan yang belum ada di `config/abbreviations.json` (ACL, BDNF, GFAP, dan lainnya) masih tampil sebagai `[LENGKAPI ...]` di legenda tabel F26b.
+- Singkatan yang tidak ditemukan di kamus maupun PDF dicatat di `05_OUTLINE/SINGKATAN.csv` untuk diisi.
 - Pemeriksa gaya hanya memberi peringatan dan tidak meminta ulang draf.
 - Pada cara folder, agen AI yang tidak bisa menunggu akan berhenti di antara putaran. Pengguna cukup menempel perintah "Lanjut" (tombol P).
-- Ekspor hanya berisi Pembahasan dan Daftar Pustaka. Pendahuluan, Metode, dan Kesimpulan ditulis penulis.
+- **Isian kuning di naskah** (identitas, penilai, registrasi, nama AI) tidak bisa ditebak program dan harus diisi penulis.
+- **Pertanyaan QUIN adalah parafrase.** Cocokkan dengan Sheth dkk., J Prosthet Dent 2024 sebelum publikasi.
+- Pemantauan folder Unduhan dan pembagian ke beberapa sesi AI belum diuji di Windows sungguhan.
 - **Teks 21 pertanyaan RoB 2 belum dicocokkan dengan dokumen resmi.** Cocokkan sebelum memakainya untuk publikasi.
 - SYRCLE disusun untuk hewan laboratorium. Untuk uji acak pada hewan peliharaan, tanyakan pilihan alatnya kepada pembimbing.
 - Nama jurnal, istilah kata kunci, dan singkatan bawaan berpusat pada kedokteran gigi dan sel punca. Untuk bidang lain, tambahkan ke `config/synonyms.json` dan `config/abbreviations.json`.
