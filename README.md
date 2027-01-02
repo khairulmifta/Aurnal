@@ -6,7 +6,7 @@
 
 **Dari pencarian literatur sampai naskah review bersitasi Vancouver: tinjauan sistematis, cakupan (scoping), atau naratif.**
 
-![Versi](https://img.shields.io/badge/versi-1.2.0-0f766e)
+![Versi](https://img.shields.io/badge/versi-1.3.0-0f766e)
 ![Platform](https://img.shields.io/badge/platform-Windows-0f766e)
 ![Bahasa](https://img.shields.io/badge/bahasa-Indonesia-0f766e)
 ![Data](https://img.shields.io/badge/data-tersimpan%20di%20komputer%20Anda-0f766e)

@@ -11,6 +11,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -46,10 +47,10 @@ def tools_status(ctx: Ctx) -> dict:
             "ocrmypdf_module": py_module_available("ocrmypdf")}
 
 
-def _run(cmd: list[str], timeout: int = 300) -> tuple[int, str, str, float]:
+def _run(cmd: list[str], timeout: int = 300, env: Optional[dict] = None) -> tuple[int, str, str, float]:
     t = time.time()
     try:
-        p = subprocess.run(cmd, capture_output=True, timeout=timeout)
+        p = subprocess.run(cmd, capture_output=True, timeout=timeout, env=env)
         return p.returncode, p.stdout.decode("utf-8", "ignore"), p.stderr.decode("utf-8", "ignore"), time.time() - t
     except subprocess.TimeoutExpired:
         return 124, "", "timeout", time.time() - t
@@ -224,6 +225,13 @@ def path_b(ctx: Ctx, pdf: Path, out: Path, ocr: str = "auto") -> dict:
 
 
 # ---------------------------------------------------------------- jalur C
+def _env_ocr(ctx: Ctx) -> dict:
+    """OCRmyPDF mencari Tesseract dan Ghostscript di PATH, jadi alat portabel di folder tools ditambahkan untuk proses itu saja."""
+    alat = [find_exe("tesseract", ctx.wb_dir), find_exe("gswin64c", ctx.wb_dir) or find_exe("gs", ctx.wb_dir)]
+    folder = [str(Path(a).parent) for a in alat if a]
+    return {**os.environ, "PATH": os.pathsep.join([*folder, os.environ.get("PATH", "")])}
+
+
 def path_c(ctx: Ctx, pdf: Path, out: Path) -> dict:
     res = {"path": "C_ocrmypdf", "status": "tidak tersedia", "time_s": 0.0, "text_file": "", "note": "", "ocr": ""}
     exe = find_exe("ocrmypdf", ctx.wb_dir)
@@ -241,7 +249,7 @@ def path_c(ctx: Ctx, pdf: Path, out: Path) -> dict:
     out.mkdir(parents=True, exist_ok=True)
     searchable = out / "searchable.pdf"
     lang = tesseract_lang(ctx)
-    rc, so, se, _ = _run(cmd_base + ["--skip-text", "--output-type", "pdf", "-l", lang, "--jobs", "2", "--sidecar", str(out / "sidecar.txt"), str(pdf), str(searchable)], timeout=900)
+    rc, so, se, _ = _run(cmd_base + ["--skip-text", "--output-type", "pdf", "-l", lang, "--jobs", "2", "--sidecar", str(out / "sidecar.txt"), str(pdf), str(searchable)], timeout=900, env=_env_ocr(ctx))
     if rc not in (0, 6) or not searchable.exists():  # 6 = sudah ada teks (skip-text)
         res.update(status="gagal", note=(se or so)[-300:], ocr=f"rc={rc}")
         return res

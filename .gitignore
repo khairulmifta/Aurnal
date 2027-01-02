@@ -19,6 +19,7 @@
 !/ikon/
 
 # Milik komputer ini
+/config/rumus_humanisasi.json
 /config/lokal.json
 /config/identitas.json
 /config/logo_sampul.*

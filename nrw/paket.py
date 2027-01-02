@@ -20,7 +20,7 @@ AKAR = ["README.md", "CARA_PASANG.txt", "LICENSE", "requirements.txt", ".gitigno
         "aurnal.py", "Aurnal.bat", "PASANG_AURNAL.bat", "BUAT_ZIP.bat"]
 FOLDER = {"nrw": ("*.py",), "config": ("*.json", "*.csv"), "templates": ("*",), "tests": ("*.py", "*.csv"),
           "dokumen": ("*.md",), "ikon": ("aurnal.ico", "aurnal.png")}
-TIDAK_IKUT = {"config/identitas.json", "config/logo_sampul.png", "config/logo_sampul.jpg", "config/logo_sampul.jpeg", "config/lokal.json", "config/terjemahan_cache.json"}
+TIDAK_IKUT = {"config/rumus_humanisasi.json", "config/identitas.json", "config/logo_sampul.png", "config/logo_sampul.jpg", "config/logo_sampul.jpeg", "config/lokal.json", "config/terjemahan_cache.json"}
 WAJIB = ["README.md", "CARA_PASANG.txt", "aurnal.py", "Aurnal.bat", "PASANG_AURNAL.bat", "nrw/common.py", "config/aurnal_config.json",
          "templates/TEMPLATE_NASKAH.docx", "ikon/aurnal.ico"]
 # Bagian alat yang benar-benar dipakai program. Bahasa OCR: Inggris dan Indonesia.

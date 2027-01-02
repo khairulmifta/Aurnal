@@ -585,6 +585,20 @@ def cmd_selftest(ctx, a):
         ctx.say(f"\nUji mandiri selesai (kode {e.code}). Hasil tersimpan: {HERE / 'logs' / 'HASIL_SELFTEST.md'}")
 
 
+def cmd_revisi(ctx, a):
+    from nrw import revisi
+    if not a.aksi:
+        return revisi.menu(ctx)
+    return revisi.jalankan(ctx, a.aksi, a.berkas, a.paksa, a.alat, a.untuk)
+
+
+def cmd_humanisasi(ctx, a):
+    from nrw import humanisasi
+    if not a.aksi:
+        return humanisasi.menu(ctx)
+    return humanisasi.jalankan(ctx, a.aksi, a.berkas)
+
+
 def build_parser():
     from nrw.screen import AKSI_CLI
     ap = argparse.ArgumentParser(prog="aurnal", description=f"{NAMA} {__version__}: dari pencarian literatur sampai naskah review")
@@ -629,6 +643,13 @@ def build_parser():
     sub.add_parser("arsip", help="tahap 12: salin keluaran final ke folder arsip baru + manifest SHA-256 (tidak menghapus)")
     s = sub.add_parser("citation-check", help="tahap 10: periksa sitasi Vancouver (nomor, urutan, daftar pustaka, format)"); s.add_argument("docx", nargs="?", default="", help="kosong = naskah terbaru"); s.add_argument("--perbaiki", action="store_true", help="langsung perbaiki dan simpan sebagai berkas baru")
     s = sub.add_parser("similarity"); s.add_argument("manuscript", nargs="?", default="", help="kosong = naskah terbaru"); s.add_argument("--against", nargs="*"); s.add_argument("--old-dir")
+    s = sub.add_parser("revisi", help="bantu revisi: skor per versi, pemeriksa keutuhan, kalimat kuning, pernyataan AI")
+    s.add_argument("aksi", nargs="?", choices=["catat", "riwayat", "periksa", "kuning", "pernyataan"])
+    s.add_argument("berkas", nargs="*", help="catat: LAPORAN.pdf NASKAH.docx; riwayat: NASKAH.docx; periksa: ASLI.docx REVISI.docx; kuning: LAPORAN.pdf; pernyataan: [folder]")
+    s.add_argument("--paksa", action="store_true"); s.add_argument("--alat", default=""); s.add_argument("--untuk", default="")
+    s = sub.add_parser("humanisasi", help="tandai dan ubah kalimat berpola risiko tinggi menurut rumus dari data sendiri")
+    s.add_argument("aksi", nargs="?", choices=["periksa", "ubah", "paket", "terapkan", "rumus"])
+    s.add_argument("berkas", nargs="*", help="NASKAH.docx; untuk terapkan: NASKAH.docx JAWABAN.json")
     s = sub.add_parser("handover"); s.add_argument("--zip", action="store_true")
     s = sub.add_parser("screen", help="screening judul dan abstrak; tanpa --aksi membuka menunya")
     s.add_argument("--aksi", choices=AKSI_CLI)
@@ -645,7 +666,7 @@ def build_parser():
     return ap
 
 
-COMMANDS = {"duplikat-proyek": cmd_duplikat, "persempit": cmd_persempit, "jenis-review": cmd_jenis, "identitas": cmd_identitas, "banding": cmd_banding, "cek-pasangan": cmd_pasangan, "lanjut": cmd_lanjut,
+COMMANDS = {"humanisasi": cmd_humanisasi, "revisi": cmd_revisi, "duplikat-proyek": cmd_duplikat, "persempit": cmd_persempit, "jenis-review": cmd_jenis, "identitas": cmd_identitas, "banding": cmd_banding, "cek-pasangan": cmd_pasangan, "lanjut": cmd_lanjut,
             "diagnose": cmd_diagnose, "new-project": cmd_new_project, "keywords": cmd_keywords, "search": cmd_search, "download": cmd_download,
             "manual": cmd_manual, "extract": cmd_extract, "rob": cmd_rob, "extract-data": cmd_extract_data, "table-template": cmd_table_template, "table-validate": cmd_table_validate,
             "table-build": cmd_table_build, "audit-docx": cmd_audit, "citation-check": cmd_citation,
@@ -684,6 +705,8 @@ MENU = {
     "citation-check": ("Cek dan perbaiki sitasi", "Periksa nomor dan daftar pustaka, lalu lengkapi otomatis ke berkas baru."),
     "audit-docx": ("Audit format", "Periksa kelengkapan bagian, font, margin, tabel, dan heading naskah."),
     "similarity": ("Cek kemiripan", "Bandingkan dengan PDF dan naskah lama. Bukan pengganti Turnitin."),
+    "humanisasi": ("Humanisasi", "Tandai kalimat berpola risiko tinggi, ubah yang aman, atau susun paket tulis ulang untuk AI."),
+    "revisi": ("Bantu revisi", "Skor GPTZero per versi, pemeriksa angka dan sitasi, kalimat kuning, pernyataan AI. Tidak menulis ulang."),
     "arsip": ("Arsip", "Salin semua hasil akhir ke folder arsip. Tidak menghapus apa pun."),
     "cara-ai": ("Cara kerja AI", "Pilih satu per satu, paket berkas, atau akses folder. Ada uji tab VS Code."),
     "handover": ("Paket konteks AI", "Ringkasan proyek untuk dilanjutkan di percakapan AI lain."),
@@ -700,7 +723,7 @@ GRUP_MENU = [
     ("PENCARIAN DAN SCREENING", "tahap 3", ["keys", "search", "screen", "persempit", "prisma"]),
     ("PDF SUMBER", "tahap 4 dan 5", ["download", "manual", "cek-pasangan", "extract"]),
     ("ANALISIS", "tahap 7 dan 8", ["extract-data", "table-template", "table-validate", "table-build", "rob", "matriks", "otomasi", "lanjut"]),
-    ("NASKAH", "tahap 9 sampai 12", ["naskah", "identitas", "ekspor-naskah", "citation-check", "audit-docx", "similarity", "banding", "arsip"]),
+    ("NASKAH", "tahap 9 sampai 12", ["naskah", "identitas", "ekspor-naskah", "citation-check", "audit-docx", "similarity", "banding", "humanisasi", "revisi", "arsip"]),
     ("BANTUAN AI", "", ["cara-ai", "handover"]),
     ("SISTEM AURNAL", "", ["lokasi", "buat-zip", "ikon", "pasang", "diagnose", "selftest"]),
 ]
